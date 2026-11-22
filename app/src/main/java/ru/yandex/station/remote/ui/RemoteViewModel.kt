@@ -1577,6 +1577,15 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             activePositionSec = savedPosSec
             isPlaybackPaused = false
             historyRepo.savePlaybackProgress(torrentHash, file.id, file.name, savedPosSec)
+
+            // Сохраняем маркер активной серии на Станцию для голосового демона
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val safeName = file.name.replace("'", "").replace("\"", "")
+                    val jsonMarker = "{\\\"hash\\\":\\\"$torrentHash\\\",\\\"fileId\\\":${file.id},\\\"fileName\\\":\\\"$safeName\\\",\\\"time\\\":${System.currentTimeMillis()}}"
+                    adbClient.execute("echo '$jsonMarker' > /data/local/tmp/current_playing_torrent.json; chmod 777 /data/local/tmp/current_playing_torrent.json")
+                } catch (_: Exception) {}
+            }
             val updatedMovie = movie.copy(
                 description = if (savedPosSec > 15L) "Продолжить с ${formatSeconds(savedPosSec)} • ${file.name}" else file.name
             )

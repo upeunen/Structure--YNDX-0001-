@@ -86,10 +86,29 @@ object StationMediaManager {
 
     suspend fun seekRelative(adbClient: AdbClient, currentPosSec: Long, deltaSec: Long): MediaPlaybackInfo? = withContext(Dispatchers.IO) {
         try {
-            // Сначала пробуем получить актуальную позицию с ТВ
+            val deltaMs = deltaSec * 1000L
+            val cmd = "$SU_PREFIX seek_relative $deltaMs'"
+            val res = adbClient.execute(cmd)
+            val output = res.getOrNull()
+            if (output != null) {
+                val parsed = parseMediaInfo(output)
+                if (parsed != null) return@withContext parsed
+                if (output.contains("SEEK_SUCCESS")) {
+                    return@withContext MediaPlaybackInfo(
+                        packageName = "org.videolan.vlc",
+                        state = 3,
+                        positionMs = (currentPosSec + deltaSec).coerceAtLeast(0L) * 1000L,
+                        durationMs = -1L,
+                        speed = 1.0f,
+                        title = "",
+                        artist = ""
+                    )
+                }
+            }
+            // Резервный вызов
             val currentInfo = getMediaInfo(adbClient)
             val baseMs = currentInfo?.positionMs ?: (currentPosSec * 1000L)
-            val targetMs = (baseMs + deltaSec * 1000L).coerceAtLeast(0L)
+            val targetMs = (baseMs + deltaMs).coerceAtLeast(0L)
             seekTo(adbClient, targetMs)
         } catch (e: Exception) {
             null

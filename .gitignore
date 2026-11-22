@@ -11,8 +11,10 @@
 
 # Служебные скрипты и кэши
 *.ps1
+*.py
 StationMediaTool.java
 .kotlin/
+__pycache__/
 
 # Сохраняем готовый скомпилированный APK в корне для скачивания
 !app-release.apk

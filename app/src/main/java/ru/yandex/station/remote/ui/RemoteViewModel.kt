@@ -650,7 +650,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 val activeMovie = _uiState.value.activeMoviePlaying
                 if (activeMovie != null && activeMovie.magnetUrl.startsWith("http")) {
                     val streamUrl = activeMovie.magnetUrl
-                    val cmd = "am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"video/*\" --ei position ${targetSec * 1000L}"
+                    val cmd = "am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"video/*\" --el position ${targetSec * 1000L} --ez from_start false --ei network-caching 8000 --es extra_network_caching 8000"
                     adbClient.execute(cmd)
                 } else if (_uiState.value.activeAppScreen == AppScreen.YOUTUBE && _uiState.value.youtubeUrlInput.isNotBlank()) {
                     val url = extractUrl(_uiState.value.youtubeUrlInput).ifEmpty { _uiState.value.youtubeUrlInput }
@@ -683,9 +683,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val info = StationMediaManager.seekRelative(adbClient, activePositionSec, deltaSec)
             if (info != null) {
                 activePositionSec = info.positionSec
+                val sign = if (deltaSec > 0) "+" else ""
+                val deltaStr = if (kotlin.math.abs(deltaSec) >= 60) "${deltaSec / 60} мин" else "$deltaSec сек"
                 _uiState.value = _uiState.value.copy(
                     activePlaybackSec = info.positionSec,
-                    lastMessage = "${if (deltaSec > 0) "+" else ""}${deltaSec / 60} мин (${formatSeconds(info.positionSec)})"
+                    lastMessage = "$sign$deltaStr (${formatSeconds(info.positionSec)})"
                 )
             } else {
                 activePositionSec = (activePositionSec + deltaSec).coerceAtLeast(0L)

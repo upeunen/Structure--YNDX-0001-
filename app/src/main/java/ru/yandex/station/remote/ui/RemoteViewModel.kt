@@ -787,13 +787,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun launchChipl(quality: Int = _uiState.value.chiplQuality) {
         vibrate(50)
         stopPlaybackMonitor()
+        val wasMovieActive = _uiState.value.activeMoviePlaying != null || _uiState.value.isCinemaLoading
+        bufferingJob?.cancel()
         _uiState.value = _uiState.value.copy(
             activeMoviePlaying = null,
             isPlaying = false,
+            bufferingStatus = BufferingStatus(),
+            isCinemaLoading = false,
             isChiplLoading = true,
             isChiplPlaying = true,
             chiplQuality = quality,
-            lastMessage = "Запуск радио Чипльдук ($quality кбит/с)..."
+            lastMessage = if (wasMovieActive) "Фильм остановлен, память очищена, играет радио" else "Запуск радио Чипльдук ($quality кбит/с)..."
         )
         viewModelScope.launch {
             try {
@@ -804,7 +808,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     isChiplLoading = false,
                     isChiplPlaying = true,
                     connectionStatus = StationConnectionStatus.CONNECTED,
-                    lastMessage = "Эфир Чипльдук ($quality кбит/с) включен"
+                    lastMessage = if (wasMovieActive) "Фильм остановлен, память очищена, играет радио" else "Эфир Чипльдук ($quality кбит/с) включен"
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -1255,21 +1259,20 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     // Единый умный пайплайн: ожидание списка файлов -> выбор серии (если их несколько) -> реальная буферизация -> запуск плеера
     private suspend fun prepareAndPlayTorrent(torrentHash: String, movie: MovieItem) {
-        // Мгновенная остановка старого фильма, очистка памяти/диска и показ прелоадера на ТВ
+        // Мгновенная остановка радио/старого фильма, очистка памяти/диска
         val previousHash = activeSeriesHash
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                adbClient.execute("input keyevent 127; input keyevent 86") // MEDIA_PAUSE & MEDIA_STOP
-                StationMediaManager.ensurePreloadDeployed(getApplication(), adbClient)
-                StationMediaManager.showTvPreload(adbClient, movie.title)
+                adbClient.execute("input keyevent 127; input keyevent 86")
+                adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
                 if (!previousHash.isNullOrBlank() && previousHash != torrentHash) {
                     torrServerClient.deleteTorrent(previousHash)
                 }
-                adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
             } catch (_: Exception) {}
         }
 
         _uiState.value = _uiState.value.copy(
+            isChiplPlaying = false,
             isCinemaLoading = true,
             cinemaStatusMessage = "Ожидание ответа от пиров и списка файлов...",
             lastMessage = "Поиск файлов раздачи..."
@@ -1279,9 +1282,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         addLog("waitForVideoFiles($torrentHash): найдено ${videoFiles.size} файлов")
 
         if (videoFiles.isEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
-                StationMediaManager.hideTvPreload(adbClient)
-            }
             val errMsg = "Не удалось найти раздачу (нет пиров)"
             _uiState.value = _uiState.value.copy(
                 isCinemaLoading = false,
@@ -1337,9 +1337,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissEpisodeSelection() {
-        viewModelScope.launch(Dispatchers.IO) {
-            StationMediaManager.hideTvPreload(adbClient)
-        }
         _uiState.value = _uiState.value.copy(
             pendingEpisodeSelection = null,
             isCinemaLoading = false,
@@ -1357,9 +1354,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissPeerRetry() {
-        viewModelScope.launch(Dispatchers.IO) {
-            StationMediaManager.hideTvPreload(adbClient)
-        }
         _uiState.value = _uiState.value.copy(
             pendingPeerRetry = null,
             isCinemaLoading = false,
@@ -1573,9 +1567,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun cancelBuffering() {
         vibrate(25)
         bufferingJob?.cancel()
-        viewModelScope.launch(Dispatchers.IO) {
-            StationMediaManager.hideTvPreload(adbClient)
-        }
         _uiState.value = _uiState.value.copy(
             bufferingStatus = BufferingStatus(),
             isCinemaLoading = false,
@@ -1675,8 +1666,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
         // Запуск VLC плеера напрямую: для аудио передаем audio/*, для видео video/*
         val mimeType = if (file.isAudio) "audio/*" else "video/*"
-        val adbCmd = "am force-stop com.android.htmlviewer; am force-stop org.smarttube.stable; am force-stop org.videolan.vlc; " +
-            "(svc power stayon true; settings put secure screensaver_enabled 0; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; input keyevent 224) >/dev/null 2>&1 & " +
+        val adbCmd = "(svc power stayon true; settings put secure screensaver_enabled 0; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; input keyevent 224) >/dev/null 2>&1 & " +
             "am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"$mimeType\" $posExtra$cacheExtra"
         var adbResult = adbClient.execute(adbCmd)
 
@@ -1690,14 +1680,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             activePositionSec = savedPosSec
             isPlaybackPaused = false
             historyRepo.savePlaybackProgress(torrentHash, file.id, file.name, savedPosSec)
-
-            // Скрываем экран ожидания после того, как VLC развернулся поверх него
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    delay(1600)
-                    StationMediaManager.hideTvPreload(adbClient)
-                } catch (_: Exception) {}
-            }
 
             // Сохраняем маркер активной серии на Станцию для голосового демона
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1737,9 +1719,6 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             )
             startPlaybackMonitor(torrentHash, file, movie)
         } else {
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                StationMediaManager.hideTvPreload(adbClient)
-            }
             val adbErr = adbResult.exceptionOrNull()?.message ?: "неизвестно"
             addLog("ADB launch FAIL: $adbErr")
             val errMsg = "Ошибка запуска плеера: $adbErr"

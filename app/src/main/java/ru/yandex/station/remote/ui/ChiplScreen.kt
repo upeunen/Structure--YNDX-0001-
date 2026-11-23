@@ -48,13 +48,6 @@ fun ChiplScreen(
     val uiState by viewModel.uiState.collectAsState()
     var currentPhraseIndex by remember { mutableIntStateOf(0) }
 
-    // Автоматический запуск радио при первом переходе на экран, если оно ещё не играет
-    LaunchedEffect(Unit) {
-        if (!uiState.isChiplPlaying) {
-            viewModel.launchChipl(uiState.chiplQuality)
-        }
-    }
-
     // Пульсация для индикатора эфира
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -73,32 +66,14 @@ fun ChiplScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "🦆 4duk (Чипльдук)",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            if (uiState.isChiplPlaying) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFFE53935))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "LIVE",
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Black
-                                    )
-                                }
-                            }
-                        }
                         Text(
-                            text = "Радио с неограниченной безответственностью",
+                            text = "🦆 4duk",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Радио Чипльдук",
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -140,37 +115,59 @@ fun ChiplScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Иконка / арт-круг
+                    // Иконка / арт-круг с официальным ярлыком с сайта 4duk
                     Box(
                         modifier = Modifier
-                            .size(110.dp)
+                            .size(116.dp)
                             .scale(if (uiState.isChiplPlaying) pulseScale else 1.0f)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    listOf(ChiplAmber, ChiplOrange, ChiplPurple)
+                                    listOf(Color(0xFF2A2A36), Color(0xFF181822))
                                 )
                             )
                             .border(3.dp, if (uiState.isChiplPlaying) AccentYandex else DarkBorder, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Radio,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(52.dp)
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = ru.yandex.station.remote.R.drawable.ic_chipl_logo),
+                            contentDescription = "4duk",
+                            modifier = Modifier
+                                .width(82.dp)
+                                .padding(4.dp)
                         )
                     }
 
                     // Статус эфира
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = if (uiState.isChiplPlaying) "ЭФИР ИДЁТ НА СТАНЦИИ" else "ЭФИР НА ПАУЗЕ",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (uiState.isChiplPlaying) AccentYandex else TextSecondary,
-                            letterSpacing = 1.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            if (uiState.isChiplPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFFE53935))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "LIVE",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = if (uiState.isChiplPlaying) "ЭФИР ИДЁТ НА СТАНЦИИ" else "ЭФИР НА ПАУЗЕ",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (uiState.isChiplPlaying) AccentYandex else TextSecondary,
+                                letterSpacing = 1.sp
+                            )
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = chiplPhrases[currentPhraseIndex],
@@ -324,34 +321,6 @@ fun ChiplScreen(
                             Icon(Icons.Default.Add, contentDescription = "Громче")
                         }
                     }
-                }
-            }
-
-            // Информационная подсказка
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tv,
-                        contentDescription = null,
-                        tint = AccentYandex,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "На телевизоре крутится заставка Чипльдука с летающими предметами. Кнопка «Алиса» или «Выключить» мгновенно возвращает домашний экран часов.",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
                 }
             }
         }

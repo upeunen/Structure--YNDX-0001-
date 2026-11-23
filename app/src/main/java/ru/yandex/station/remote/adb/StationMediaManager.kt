@@ -167,6 +167,8 @@ object StationMediaManager {
 
     suspend fun showTvPreload(adbClient: AdbClient, title: String) = withContext(Dispatchers.IO) {
         try {
+            adbClient.execute("am force-stop com.android.htmlviewer")
+            kotlinx.coroutines.delay(100)
             val safeTitle = title.replace("'", "").replace("\"", "").replace("/", "").trim().take(60)
             val cmd = "/system/bin/busybox-smp sed -i 's|<div class=\"movie-title\">.*</div>|<div class=\"movie-title\">$safeTitle</div>|' $REMOTE_PRELOAD_PATH; " +
                       "am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_PRELOAD_PATH -t text/html"
@@ -212,15 +214,19 @@ object StationMediaManager {
 
     suspend fun showTvChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
-            // 1. Останавливаем лишние приложения
+            // 1. Принудительно глушим старый экранный процесс (прелоадер кинозала)
+            adbClient.execute("am force-stop com.android.htmlviewer")
+            kotlinx.coroutines.delay(100)
+            // 2. Останавливаем лишние приложения и очищаем память
             adbClient.execute("am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; am force-stop com.softwinner.fireplayer")
-            // 2. Включаем экран, предотвращаем засыпание
+            adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+            // 3. Включаем экран, предотвращаем засыпание
             adbClient.execute("svc power stayon true; input keyevent 224")
-            // 3. Запускаем фоном аудиопоток через VLC
+            // 4. Запускаем фоном аудиопоток через VLC
             adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\" --ez from_start true")
             // Небольшая задержка, чтобы плеер подхватил поток
             kotlinx.coroutines.delay(400)
-            // 4. Запускаем заставку HTMLViewer на весь экран
+            // 5. Запускаем чистую заставку chipl.html на весь экран
             adbClient.execute("am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_CHIPL_PATH -t text/html")
         } catch (_: Exception) {}
     }

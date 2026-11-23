@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -159,8 +160,9 @@ class MainActivity : ComponentActivity() {
                                 onClick = { viewModel.setAppScreen(AppScreen.CHIPLDOUK) },
                                 icon = {
                                     Icon(
-                                        imageVector = Icons.Default.Radio,
-                                        contentDescription = "4duk"
+                                        painter = painterResource(id = R.drawable.ic_chipl_duck),
+                                        contentDescription = "4duk",
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 },
                                 label = { Text("4duk") },

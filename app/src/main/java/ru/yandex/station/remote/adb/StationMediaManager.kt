@@ -182,325 +182,266 @@ object StationMediaManager {
         } catch (_: Exception) {}
     }
 
-    fun generateRandomChiplHtml(): String {
-        val quotes = listOf(
-            "«Не шалю, никого не трогаю, починяю примус» — М. Булгаков",
-            "«Лёд тронулся, господа присяжные заседатели!» — И. Ильф, Е. Петров",
-            "«Юмор — инверсия здравого смысла. Улыбка разума» — С. Довлатов",
-            "«Осетрина бывает только одной свежести — первой, она же и последняя» — М. Булгаков",
-            "«Спасение утопающих — дело рук самих утопающих» — И. Ильф, Е. Петров",
-            "«Штуки любимые могут здесь быть» — Радио Чипльдук",
-            "«Командовать парадом буду я!» — И. Ильф, Е. Петров",
-            "«Никогда и ничего не просите у тех, кто сильнее вас» — М. Булгаков",
-            "«Безумие — это здравый смысл, доведенный до крайности» — С. Довлатов",
-            "«Знойная женщина — мечта поэта» — И. Ильф, Е. Петров",
-            "«Рукописи не горят» — М. Булгаков",
-            "«Автомобиль — не роскошь, а средство передвижения» — И. Ильф, Е. Петров",
-            "«Правду говорить легко и приятно» — М. Булгаков",
-            "«Пилите, Шура, пилите, они золотые!» — И. Ильф, Е. Петров",
-            "«Вы слушаете то, чего больше нигде нет» — Радио Чипльдук",
-            "«Почём опиум для народа?» — И. Ильф, Е. Петров",
-            "«Помилуйте, королева, разве я позволил бы налить даме водки? Это чистый спирт!» — М. Булгаков",
-            "«Утром деньги — вечером стулья» — И. Ильф, Е. Петров",
-            "«Слушайте ушами, думайте Чипльдуком» — Радио Чипльдук",
-            "«Деревянный пингвин летит строго на север» — Радио Чипльдук"
-        ).shuffled().take(6)
+    private const val FAVICON_B64 = "data:image/x-icon;base64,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"
 
-        val figuresPool = listOf(
-            "🐱", "🫖", "🐟", "🛸", "🎷", "⏰", "🐌", "🐧", "🍳", "☕", "🎩", "🍩",
-            "🦆", "🧀", "🚀", "🎭", "🥑", "🎪", "📻", "🍌", "🐸", "🐢", "🍕", "🥕"
-        ).shuffled().take(12)
-
+    fun generateRandomChiplHtml(context: Context): String {
         val rand = java.util.Random()
-        val orbitStyles = StringBuilder()
+        val phrases = generatePelevinPhrases(context, count = 6)
+
+        val quotesHtml = StringBuilder()
+        val quoteStyles = StringBuilder()
+
+        for (i in phrases.indices) {
+            val qIdx = i + 1
+            // 4 безопасные зоны: гарантированно не выходят за экран и не наезжают на центр
+            val zone = rand.nextInt(4)
+            val (topPercent, leftPercent) = when (zone) {
+                0 -> Pair(8 + rand.nextInt(12), 10 + rand.nextInt(38))
+                1 -> Pair(72 + rand.nextInt(10), 10 + rand.nextInt(38))
+                2 -> Pair(25 + rand.nextInt(30), 5 + rand.nextInt(10))
+                else -> Pair(25 + rand.nextInt(30), 56 + rand.nextInt(12))
+            }
+
+            val delaySec = i * 75
+            quoteStyles.append("""
+  .q$qIdx {
+    top: ${topPercent}%;
+    left: ${leftPercent}%;
+    animation-delay: ${delaySec}s;
+  }
+""")
+            quotesHtml.append("  <div class=\"floating-quote q$qIdx\">«${phrases[i]}»</div>\n")
+        }
+
+        // 4 случайные разношерстные фигурки крупного размера (48-74px), вписанные в экран
+        val figuresPool = listOf(
+            "🐱", "🫖", "🍕", "🛸", "🧦", "🍌", "🐌", "🍞", "🐧", "🐟", "🍳", "🌵", "⏰", "🎩", "🧀", "🦆", "🥕", "☕", "🍩"
+        ).shuffled().take(4)
+
         val orbitHtml = StringBuilder()
+        val orbitStyles = StringBuilder()
+
+        val baseDiameters = listOf(260, 410, 560, 710)
 
         for (i in figuresPool.indices) {
             val idx = i + 1
             val figure = figuresPool[i]
-            val diameter = 320 + i * 44 + rand.nextInt(35)
-            val duration = 8.0 + rand.nextDouble() * 32.0
+            val diameter = baseDiameters[i] + rand.nextInt(30)
+            val duration = 9.0 + rand.nextDouble() * 25.0
             val delay = -(rand.nextDouble() * duration)
             val isClockwise = rand.nextBoolean()
             val animName = if (isClockwise) "orbitClockwise" else "orbitCounter"
-            val tumbleType = when (rand.nextInt(3)) {
-                0 -> "tumbleA"
-                1 -> "tumbleB"
-                else -> "tumbleC"
-            }
-            val tumbleDur = 3.0 + rand.nextDouble() * 3.5
-            val fontSize = 34 + rand.nextInt(14)
+            val fontSize = 48 + rand.nextInt(26) // достаточно большие, чтобы было отлично видно (48-74px)
 
             orbitStyles.append("""
   .o$idx { width: ${diameter}px; height: ${diameter}px; animation: $animName ${String.format(java.util.Locale.US, "%.1f", duration)}s linear infinite; animation-delay: ${String.format(java.util.Locale.US, "%.1f", delay)}s; }
-  .o$idx .figure { animation: $tumbleType ${String.format(java.util.Locale.US, "%.1f", tumbleDur)}s ease-in-out infinite; font-size: ${fontSize}px; }
+  .o$idx .figure { font-size: ${fontSize}px; }
 """)
-            orbitHtml.append("""  <div class="orbit o$idx"><div class="figure">$figure</div></div>${"\n"}""")
-        }
-
-        val quotesHtml = StringBuilder()
-        for (i in quotes.indices) {
-            val qIdx = i + 1
-            quotesHtml.append("""      <div class="quote q$qIdx">${quotes[i]}</div>${"\n"}""")
+            orbitHtml.append("  <div class=\"orbit o$idx\"><div class=\"figure\">$figure</div></div>\n")
         }
 
         return """<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>ЧипльДук — Радио с неограниченной безответственностью</title>
+<title>ЧипльДук</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     background: #000000;
     color: #EEEEEE;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     overflow: hidden;
     width: 100vw;
     height: 100vh;
     user-select: none;
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
   }
-  .space-glow {
-    position: absolute;
-    top: 45%;
-    left: 50%;
-    width: 900px;
-    height: 900px;
-    transform: translate(-50%, -50%);
-    background: radial-gradient(circle, rgba(255, 179, 0, 0.12) 0%, rgba(171, 71, 188, 0.08) 40%, rgba(30, 136, 229, 0.03) 65%, transparent 75%);
-    pointer-events: none;
-    z-index: 1;
-    animation: glowShift 12s ease-in-out infinite alternate;
-  }
-  @keyframes glowShift {
-    0% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.7; }
-    50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
-    100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.8; }
-  }
+
+  /* Центральный минималистичный круг без теней */
   .center-stage {
     position: absolute;
     top: 45%;
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 20;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     pointer-events: none;
   }
+
   .pulse-disc {
-    width: 270px;
-    height: 270px;
+    width: 140px;
+    height: 140px;
     border-radius: 50%;
-    background: radial-gradient(circle, #1F1F28 0%, #121217 65%, #0A0A0D 100%);
-    border: 3px solid #FFB300;
-    box-shadow: 0 0 35px rgba(255, 179, 0, 0.55), 0 0 80px rgba(171, 71, 188, 0.35), inset 0 0 30px rgba(255, 179, 0, 0.2);
+    background: #000000;
+    border: 2px solid #FFCC00;
     display: flex;
     align-items: center;
     justify-content: center;
-    position: relative;
-    animation: breathPulse 4.2s ease-in-out infinite alternate;
+    animation: breathPulse 7s ease-in-out infinite alternate;
   }
+
   @keyframes breathPulse {
-    0% {
-      transform: scale(0.92);
-      box-shadow: 0 0 25px rgba(255, 179, 0, 0.45), 0 0 60px rgba(171, 71, 188, 0.25), inset 0 0 20px rgba(255, 179, 0, 0.15);
-      border-color: #FFB300;
-    }
-    50% {
-      transform: scale(1.08);
-      box-shadow: 0 0 50px rgba(255, 179, 0, 0.8), 0 0 110px rgba(171, 71, 188, 0.55), inset 0 0 45px rgba(255, 179, 0, 0.35);
-      border-color: #FFA000;
-    }
-    100% {
-      transform: scale(0.95);
-      box-shadow: 0 0 30px rgba(255, 179, 0, 0.5), 0 0 75px rgba(171, 71, 188, 0.3), inset 0 0 25px rgba(255, 179, 0, 0.2);
-      border-color: #FF8F00;
-    }
+    0% { transform: scale(0.92); }
+    100% { transform: scale(1.08); }
   }
-  .rotating-core {
-    width: 190px;
-    height: 190px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    animation: slowSpin 26s linear infinite;
+
+  .favicon-img {
+    width: 64px;
+    height: 64px;
+    image-rendering: pixelated;
+    animation: slowSpin 24s linear infinite;
   }
+
   @keyframes slowSpin {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
   }
-  .core-brand {
-    font-size: 34px;
-    font-weight: 900;
-    letter-spacing: 2px;
-    background: linear-gradient(135deg, #FFF3E0 0%, #FFB300 50%, #FF6F00 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    text-shadow: 0 4px 20px rgba(255, 179, 0, 0.4);
-    margin-bottom: 2px;
-  }
-  .core-radio-badge {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 3px;
-    color: #E1BEE7;
-    background: rgba(171, 71, 188, 0.25);
-    border: 1px solid rgba(171, 71, 188, 0.5);
-    padding: 3px 12px;
-    border-radius: 20px;
-  }
+
+  /* Сверхлегкие орбиты без теней */
   .orbit {
     position: absolute;
     top: 45%;
     left: 50%;
-    transform: translate(-50%, -50%);
     border-radius: 50%;
     pointer-events: none;
     z-index: 10;
   }
+
   .figure {
     position: absolute;
     top: 50%;
     left: 100%;
     transform: translate(-50%, -50%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    filter: drop-shadow(0 4px 14px rgba(0,0,0,0.85));
-    will-change: transform;
   }
+
   @keyframes orbitClockwise {
     from { transform: translate(-50%, -50%) rotate(0deg); }
     to { transform: translate(-50%, -50%) rotate(360deg); }
   }
+
   @keyframes orbitCounter {
     from { transform: translate(-50%, -50%) rotate(360deg); }
     to { transform: translate(-50%, -50%) rotate(0deg); }
   }
-  @keyframes tumbleA {
-    0% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
-    50% { transform: translate(-50%, -50%) rotate(25deg) scale(1.15); }
-    100% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
-  }
-  @keyframes tumbleB {
-    0% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
-    50% { transform: translate(-50%, -50%) rotate(-30deg) scale(0.85); }
-    100% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
-  }
-  @keyframes tumbleC {
-    0% { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
-    100% { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
-  }
+
 $orbitStyles
-  .bottom-card {
+
+  /* Всплывающие цитаты в случайных местах экрана */
+  .floating-quote {
     position: absolute;
-    bottom: 30px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 30;
-    max-width: 860px;
-    width: 90%;
-    background: rgba(18, 18, 24, 0.78);
-    border: 1px solid rgba(255, 179, 0, 0.25);
-    border-radius: 20px;
-    padding: 18px 32px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
-    text-align: center;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-  .badge-row {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    margin-bottom: 8px;
-  }
-  .live-pill {
-    background: #E53935;
-    color: #FFFFFF;
-    font-size: 11px;
-    font-weight: 900;
-    letter-spacing: 1.5px;
-    padding: 3px 10px;
-    border-radius: 6px;
-    box-shadow: 0 0 12px rgba(229, 57, 53, 0.55);
-  }
-  .station-name {
-    font-size: 13px;
-    font-weight: 700;
-    color: #FFB300;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-  }
-  .quote-container {
-    height: 48px;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .quote {
-    position: absolute;
-    width: 100%;
-    font-size: 18px;
+    max-width: 540px;
+    background: #0A0A0D;
+    border: 1px solid #282832;
+    border-radius: 16px;
+    padding: 16px 26px;
+    font-size: 20px;
     font-weight: 500;
-    font-style: italic;
+    line-height: 1.45;
     color: #FFE082;
-    text-shadow: 0 2px 8px rgba(0,0,0,0.9);
     opacity: 0;
-    transform: translateY(10px);
-    animation: quoteFade 60s infinite;
+    z-index: 25;
+    animation: pelevinFade 450s infinite;
+    pointer-events: none;
+    box-sizing: border-box;
   }
-  .q1 { animation-delay: 0s; }
-  .q2 { animation-delay: 10s; }
-  .q3 { animation-delay: 20s; }
-  .q4 { animation-delay: 30s; }
-  .q5 { animation-delay: 40s; }
-  .q6 { animation-delay: 50s; }
-  @keyframes quoteFade {
-    0% { opacity: 0; transform: translateY(12px); }
-    2% { opacity: 1; transform: translateY(0); }
-    14% { opacity: 1; transform: translateY(0); }
-    16% { opacity: 0; transform: translateY(-12px); }
+
+$quoteStyles
+
+  @keyframes pelevinFade {
+    0% { opacity: 0; transform: translateY(8px); }
+    0.6% { opacity: 1; transform: translateY(0); }
+    15.8% { opacity: 1; transform: translateY(0); }
+    16.6% { opacity: 0; transform: translateY(-8px); }
     100% { opacity: 0; }
   }
 </style>
 </head>
 <body>
-  <div class="space-glow"></div>
+
+  <!-- 4 случайные разношерстные фигурки случайного размера -->
 $orbitHtml
+
+  <!-- Центральный минималистичный круг с официальным фавиконом Чипльдука -->
   <div class="center-stage">
     <div class="pulse-disc">
-      <div class="rotating-core">
-        <div class="core-brand">ЧИПЛЬДУК</div>
-        <div class="core-radio-badge">4DUK • LIVE</div>
-      </div>
+      <img src="$FAVICON_B64" class="favicon-img" alt="4duk">
     </div>
   </div>
-  <div class="bottom-card">
-    <div class="badge-row">
-      <span class="live-pill">В ЭФИРЕ</span>
-      <span class="station-name">Радио с неограниченной безответственностью</span>
-    </div>
-    <div class="quote-container">
-$quotesHtml    </div>
-  </div>
+
+  <!-- Всплывающие фразы Пелевина в случайных координатах -->
+$quotesHtml
 </body>
 </html>"""
     }
 
+    private fun generatePelevinPhrases(context: Context, count: Int = 6): List<String> {
+        val rand = java.util.Random()
+        val text = try {
+            context.assets.open("pelevin.txt").bufferedReader().use { it.readText() }
+        } catch (_: Exception) { "" }
+
+        if (text.isBlank()) {
+            return listOf("Штуки любимые могут здесь быть.")
+        }
+
+        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size < 50) return listOf("Штуки любимые могут здесь быть.")
+
+        val index = HashMap<String, MutableList<Int>>()
+        val starts = ArrayList<Int>()
+
+        for (i in words.indices) {
+            val w = words[i]
+            val clean = w.replace(Regex("[^a-zA-Zа-яА-ЯёЁ0-9]"), "").lowercase(Locale.ROOT)
+            if (clean.isNotEmpty()) {
+                index.getOrPut(clean) { ArrayList() }.add(i)
+            }
+            if (w.isNotEmpty() && w[0].isUpperCase() && clean.length > 2) {
+                starts.add(i)
+            }
+        }
+
+        if (starts.isEmpty()) return listOf("Штуки любимые могут здесь быть.")
+
+        val phrases = ArrayList<String>()
+        for (n in 0 until count) {
+            var bestPhrase = ""
+            for (attempt in 0..20) {
+                val startIdx = starts[rand.nextInt(starts.size)]
+                val phrase = ArrayList<String>()
+                phrase.add(words[startIdx])
+                var currIdx = startIdx
+
+                for (step in 0..22) {
+                    val clean = words[currIdx].replace(Regex("[^a-zA-Zа-яА-ЯёЁ0-9]"), "").lowercase(Locale.ROOT)
+                    val candidates = index[clean]
+                    if (candidates.isNullOrEmpty()) break
+
+                    currIdx = candidates[rand.nextInt(candidates.size)] + 1
+                    if (currIdx >= words.size) break
+
+                    val nextWord = words[currIdx]
+                    phrase.add(nextWord)
+
+                    if ((nextWord.endsWith(".") || nextWord.endsWith("!") || nextWord.endsWith("?")) && phrase.size >= 8) {
+                        bestPhrase = phrase.joinToString(" ").trim()
+                        break
+                    }
+                }
+                if (bestPhrase.isNotEmpty()) break
+            }
+            if (bestPhrase.isEmpty()) {
+                val safeStart = rand.nextInt((words.size - 12).coerceAtLeast(1))
+                bestPhrase = words.subList(safeStart, (safeStart + 10).coerceAtMost(words.size)).joinToString(" ") + "."
+            }
+            phrases.add(bestPhrase)
+        }
+        return phrases
+    }
+
     suspend fun ensureChiplDeployed(context: Context, adbClient: AdbClient): Boolean = withContext(Dispatchers.IO) {
         try {
-            val htmlContent = generateRandomChiplHtml()
+            val htmlContent = generateRandomChiplHtml(context)
             val bytes = htmlContent.toByteArray(Charsets.UTF_8)
 
             val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)

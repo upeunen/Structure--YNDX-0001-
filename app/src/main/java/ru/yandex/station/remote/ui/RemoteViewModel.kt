@@ -757,6 +757,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun launchAlice() {
         vibrate(50)
         stopPlaybackMonitor()
+        val previousTorrentHash = activeSeriesHash
         _uiState.value = _uiState.value.copy(
             activeMoviePlaying = null,
             isPlaying = false,
@@ -764,6 +765,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             lastMessage = "Остановлено: экран Алисы включен"
         )
         viewModelScope.launch {
+            if (!previousTorrentHash.isNullOrBlank()) {
+                try { torrServerClient.deleteTorrent(previousTorrentHash) } catch (_: Exception) {}
+            }
             val cmd = "am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; input keyevent 86; input keyevent 3; (su 0 /system/bin/sh -c 'echo 3 > /proc/sys/vm/drop_caches') >/dev/null 2>&1 & am start -a android.intent.action.MAIN -c android.intent.category.HOME"
             val result = adbClient.execute(cmd)
             if (result.isSuccess) {
@@ -788,6 +792,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         vibrate(50)
         stopPlaybackMonitor()
         val wasMovieActive = _uiState.value.activeMoviePlaying != null || _uiState.value.isCinemaLoading
+        val previousTorrentHash = activeSeriesHash
         bufferingJob?.cancel()
         _uiState.value = _uiState.value.copy(
             activeMoviePlaying = null,
@@ -801,6 +806,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         )
         viewModelScope.launch {
             try {
+                if (!previousTorrentHash.isNullOrBlank()) {
+                    try { torrServerClient.deleteTorrent(previousTorrentHash) } catch (_: Exception) {}
+                }
                 StationMediaManager.ensureChiplDeployed(getApplication(), adbClient)
                 val streamUrl = if (quality == 256) "http://radio.4duk.ru/4duk256.mp3" else "http://radio.4duk.ru/4duk128.mp3"
                 StationMediaManager.showTvChipl(adbClient, streamUrl)
@@ -831,16 +839,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun resumeChipl() {
-        vibrate(40)
-        _uiState.value = _uiState.value.copy(
-            isChiplPlaying = true,
-            lastMessage = "Воспроизведение радио возобновлено"
-        )
-        viewModelScope.launch {
-            val quality = _uiState.value.chiplQuality
-            val streamUrl = if (quality == 256) "http://radio.4duk.ru/4duk256.mp3" else "http://radio.4duk.ru/4duk128.mp3"
-            StationMediaManager.resumeChipl(adbClient, streamUrl)
-        }
+        launchChipl(_uiState.value.chiplQuality)
     }
 
     fun stopChipl() {
@@ -864,6 +863,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             onComplete?.invoke(false)
             return
         }
+
+        stopPlaybackMonitor()
+        bufferingJob?.cancel()
+        val previousTorrentHash = activeSeriesHash
 
         val isUrl = text.contains("http://") || text.contains("https://") || text.contains("youtu.be") || text.contains("youtube.com")
         val cmd: String
@@ -894,6 +897,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch {
+            if (!previousTorrentHash.isNullOrBlank()) {
+                try { torrServerClient.deleteTorrent(previousTorrentHash) } catch (_: Exception) {}
+            }
+            try { adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'") } catch (_: Exception) {}
             val result = adbClient.execute(cmd)
             if (result.isSuccess) {
                 youtubeHistoryRepo.addToHistory(historyItem)
@@ -1263,7 +1270,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         val previousHash = activeSeriesHash
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                adbClient.execute("input keyevent 127; input keyevent 86")
+                adbClient.execute("am force-stop com.android.htmlviewer; am force-stop org.smarttube.stable; input keyevent 127; input keyevent 86")
                 adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
                 if (!previousHash.isNullOrBlank() && previousHash != torrentHash) {
                     torrServerClient.deleteTorrent(previousHash)

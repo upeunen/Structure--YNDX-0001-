@@ -2,11 +2,11 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>ЧипльДук - Радио с неограниченной безответственностью</title>
+<title>ЧипльДук — Радио с неограниченной безответственностью</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    background: #060609;
+    background: #000000;
     color: #EEEEEE;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
     overflow: hidden;
@@ -14,370 +14,350 @@
     height: 100vh;
     user-select: none;
     position: relative;
-  }
-
-  /* Фоновый радиальный свет */
-  .bg-glow {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 800px;
-    height: 800px;
-    transform: translate(-50%, -50%);
-    background: radial-gradient(circle, rgba(255, 152, 0, 0.08) 0%, rgba(156, 39, 176, 0.04) 45%, transparent 70%);
-    pointer-events: none;
-    z-index: 1;
-  }
-
-  /* Холст для летающих предметов */
-  #chiplCanvas {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 2;
-  }
-
-  /* Центральный интерфейс радиостанции */
-  .center-card {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 5;
     display: flex;
     flex-direction: column;
     align-items: center;
-    background: rgba(18, 18, 24, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border-radius: 28px;
-    padding: 34px 50px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
-    text-align: center;
-    max-width: 740px;
+    justify-content: center;
+  }
+
+  /* Фоновое космическое свечение */
+  .space-glow {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    width: 900px;
+    height: 900px;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(255, 179, 0, 0.12) 0%, rgba(171, 71, 188, 0.08) 40%, rgba(30, 136, 229, 0.03) 65%, transparent 75%);
+    pointer-events: none;
+    z-index: 1;
+    animation: glowShift 12s ease-in-out infinite alternate;
+  }
+
+  @keyframes glowShift {
+    0% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.7; }
+    50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+    100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.8; }
+  }
+
+  /* Центр системы: Пульсирующий и вращающийся круг с логотипом Чипльдука */
+  .center-stage {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     pointer-events: none;
   }
 
-  .logo-row {
+  /* Внешний пульсирующий неоновый круг */
+  .pulse-disc {
+    width: 270px;
+    height: 270px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #1F1F28 0%, #121217 65%, #0A0A0D 100%);
+    border: 3px solid #FFB300;
+    box-shadow: 0 0 35px rgba(255, 179, 0, 0.55), 0 0 80px rgba(171, 71, 188, 0.35), inset 0 0 30px rgba(255, 179, 0, 0.2);
     display: flex;
     align-items: center;
-    gap: 16px;
-    margin-bottom: 12px;
+    justify-content: center;
+    position: relative;
+    animation: breathPulse 4.2s ease-in-out infinite alternate;
   }
 
-  .live-badge {
-    display: inline-flex;
+  @keyframes breathPulse {
+    0% {
+      transform: scale(0.92);
+      box-shadow: 0 0 25px rgba(255, 179, 0, 0.45), 0 0 60px rgba(171, 71, 188, 0.25), inset 0 0 20px rgba(255, 179, 0, 0.15);
+      border-color: #FFB300;
+    }
+    50% {
+      transform: scale(1.08);
+      box-shadow: 0 0 50px rgba(255, 179, 0, 0.8), 0 0 110px rgba(171, 71, 188, 0.55), inset 0 0 45px rgba(255, 179, 0, 0.35);
+      border-color: #FFA000;
+    }
+    100% {
+      transform: scale(0.95);
+      box-shadow: 0 0 30px rgba(255, 179, 0, 0.5), 0 0 75px rgba(171, 71, 188, 0.3), inset 0 0 25px rgba(255, 179, 0, 0.2);
+      border-color: #FF8F00;
+    }
+  }
+
+  /* Вращающийся контент логотипа */
+  .rotating-core {
+    width: 190px;
+    height: 190px;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
-    background: #E53935;
-    color: #FFFFFF;
-    font-size: 13px;
-    font-weight: 900;
-    letter-spacing: 1.5px;
-    padding: 4px 10px;
-    border-radius: 8px;
-    box-shadow: 0 0 16px rgba(229, 57, 53, 0.6);
+    justify-content: center;
+    animation: slowSpin 26s linear infinite;
   }
 
-  .live-dot {
-    width: 8px;
-    height: 8px;
-    background: #FFFFFF;
-    border-radius: 50%;
-    animation: livePulse 1.2s infinite alternate;
+  @keyframes slowSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
   }
 
-  @keyframes livePulse {
-    from { opacity: 0.3; transform: scale(0.8); }
-    to { opacity: 1; transform: scale(1.2); }
-  }
-
-  .title {
-    font-size: 44px;
+  .core-brand {
+    font-size: 34px;
     font-weight: 900;
     letter-spacing: 2px;
-    background: linear-gradient(135deg, #FFC107 0%, #FF9800 50%, #FF5722 100%);
+    background: linear-gradient(135deg, #FFF3E0 0%, #FFB300 50%, #FF6F00 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
+    text-shadow: 0 4px 20px rgba(255, 179, 0, 0.4);
+    margin-bottom: 2px;
   }
 
-  .slogan {
-    font-size: 15px;
-    font-weight: 500;
-    color: #B0B0C0;
-    letter-spacing: 2px;
+  .core-radio-badge {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: #E1BEE7;
+    background: rgba(171, 71, 188, 0.25);
+    border: 1px solid rgba(171, 71, 188, 0.5);
+    padding: 3px 12px;
+    border-radius: 20px;
+  }
+
+  /* Орбитальные кольца (контейнеры, вращающиеся с разной скоростью) */
+  .orbit {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  /* Фигурка на орбите */
+  .figure {
+    position: absolute;
+    top: 50%;
+    left: 100%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 36px;
+    filter: drop-shadow(0 4px 14px rgba(0,0,0,0.85));
+    will-change: transform;
+  }
+
+  /* Вращение орбит по часовой */
+  @keyframes orbitClockwise {
+    from { transform: translate(-50%, -50%) rotate(0deg); }
+    to { transform: translate(-50%, -50%) rotate(360deg); }
+  }
+
+  /* Вращение орбит против часовой */
+  @keyframes orbitCounter {
+    from { transform: translate(-50%, -50%) rotate(360deg); }
+    to { transform: translate(-50%, -50%) rotate(0deg); }
+  }
+
+  /* Собственное покачивание фигурки */
+  @keyframes tumbleA {
+    0% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
+    50% { transform: translate(-50%, -50%) rotate(25deg) scale(1.15); }
+    100% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
+  }
+
+  @keyframes tumbleB {
+    0% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
+    50% { transform: translate(-50%, -50%) rotate(-30deg) scale(0.85); }
+    100% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
+  }
+
+  @keyframes tumbleC {
+    0% { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+    100% { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
+  }
+
+  /* 12 независимых орбит со взаимно простыми периодами (постоянные обгоны) */
+  .o1 { width: 340px; height: 340px; animation: orbitClockwise 9.3s linear infinite; }
+  .o1 .figure { animation: tumbleA 3.1s ease-in-out infinite; font-size: 38px; }
+
+  .o2 { width: 420px; height: 420px; animation: orbitCounter 13.7s linear infinite; animation-delay: -3.4s; }
+  .o2 .figure { animation: tumbleB 4.2s ease-in-out infinite; font-size: 42px; }
+
+  .o3 { width: 490px; height: 490px; animation: orbitClockwise 16.9s linear infinite; animation-delay: -7.1s; }
+  .o3 .figure { animation: tumbleC 5.8s linear infinite; font-size: 36px; }
+
+  .o4 { width: 560px; height: 560px; animation: orbitCounter 21.3s linear infinite; animation-delay: -11.5s; }
+  .o4 .figure { animation: tumbleA 3.7s ease-in-out infinite; font-size: 44px; }
+
+  .o5 { width: 630px; height: 630px; animation: orbitClockwise 26.9s linear infinite; animation-delay: -5.8s; }
+  .o5 .figure { animation: tumbleB 4.9s ease-in-out infinite; font-size: 38px; }
+
+  .o6 { width: 700px; height: 700px; animation: orbitCounter 31.7s linear infinite; animation-delay: -14.2s; }
+  .o6 .figure { animation: tumbleC 6.3s linear infinite; font-size: 46px; }
+
+  .o7 { width: 770px; height: 770px; animation: orbitClockwise 37.1s linear infinite; animation-delay: -19.4s; }
+  .o7 .figure { animation: tumbleA 4.1s ease-in-out infinite; font-size: 40px; }
+
+  .o8 { width: 840px; height: 840px; animation: orbitCounter 43.3s linear infinite; animation-delay: -8.6s; }
+  .o8 .figure { animation: tumbleB 5.4s ease-in-out infinite; font-size: 44px; }
+
+  .o9 { width: 380px; height: 380px; animation: orbitCounter 11.1s linear infinite; animation-delay: -9.2s; }
+  .o9 .figure { animation: tumbleC 4.7s linear infinite; font-size: 34px; }
+
+  .o10 { width: 520px; height: 520px; animation: orbitClockwise 18.7s linear infinite; animation-delay: -15.3s; }
+  .o10 .figure { animation: tumbleA 3.4s ease-in-out infinite; font-size: 42px; }
+
+  .o11 { width: 660px; height: 660px; animation: orbitCounter 29.3s linear infinite; animation-delay: -21.1s; }
+  .o11 .figure { animation: tumbleB 6.1s ease-in-out infinite; font-size: 36px; }
+
+  .o12 { width: 800px; height: 800px; animation: orbitClockwise 39.7s linear infinite; animation-delay: -12.7s; }
+  .o12 .figure { animation: tumbleC 5.1s linear infinite; font-size: 48px; }
+
+  /* Нижняя карточка с сатирическими цитатами */
+  .bottom-card {
+    position: absolute;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    max-width: 860px;
+    width: 90%;
+    background: rgba(18, 18, 24, 0.78);
+    border: 1px solid rgba(255, 179, 0, 0.25);
+    border-radius: 20px;
+    padding: 18px 32px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
+    text-align: center;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .badge-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  .live-pill {
+    background: #E53935;
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    box-shadow: 0 0 12px rgba(229, 57, 53, 0.55);
+  }
+
+  .station-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #FFB300;
+    letter-spacing: 1.5px;
     text-transform: uppercase;
-    margin-bottom: 22px;
   }
 
-  /* Бегущая/меняющаяся цитата */
-  .quote-box {
-    min-height: 44px;
+  /* Бегущие / плавно сменяющиеся сатирические цитаты */
+  .quote-container {
+    height: 48px;
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .quote-text {
-    font-size: 20px;
-    font-weight: 400;
+  .quote {
+    position: absolute;
+    width: 100%;
+    font-size: 18px;
+    font-weight: 500;
     font-style: italic;
     color: #FFE082;
-    transition: opacity 0.6s ease;
-    text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+    text-shadow: 0 2px 8px rgba(0,0,0,0.9);
+    opacity: 0;
+    transform: translateY(10px);
+    animation: quoteFade 60s infinite;
   }
 
-  .bottom-info {
-    position: absolute;
-    bottom: 24px;
-    left: 0;
-    width: 100%;
-    display: flex;
-    justify-content: center;
-    z-index: 5;
-    pointer-events: none;
-  }
+  /* Временные смещения для 6 цитат по 10 секунд каждая (полный цикл 60s) */
+  .q1 { animation-delay: 0s; }
+  .q2 { animation-delay: 10s; }
+  .q3 { animation-delay: 20s; }
+  .q4 { animation-delay: 30s; }
+  .q5 { animation-delay: 40s; }
+  .q6 { animation-delay: 50s; }
 
-  .pill {
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 30px;
-    padding: 8px 20px;
-    font-size: 13px;
-    color: #888899;
-    letter-spacing: 1px;
+  @keyframes quoteFade {
+    0% { opacity: 0; transform: translateY(12px); }
+    2% { opacity: 1; transform: translateY(0); }
+    14% { opacity: 1; transform: translateY(0); }
+    16% { opacity: 0; transform: translateY(-12px); }
+    100% { opacity: 0; }
   }
 </style>
 </head>
 <body>
 
-<div class="bg-glow"></div>
-<canvas id="chiplCanvas"></canvas>
+  <!-- Космическое свечение фона -->
+  <div class="space-glow"></div>
 
-<div class="center-card">
-  <div class="logo-row">
-    <div class="live-badge">
-      <div class="live-dot"></div>
-      LIVE
+  <!-- 12 хаотичных орбит с абсурдными фигурками -->
+  <!-- 1. Кот Бегемот с примусом -->
+  <div class="orbit o1"><div class="figure">🐱</div></div>
+  <!-- 2. Золотой летающий чайник -->
+  <div class="orbit o2"><div class="figure">🫖</div></div>
+  <!-- 3. Рыба в цилиндре -->
+  <div class="orbit o3"><div class="figure">🐟</div></div>
+  <!-- 4. Летающая тарелка -->
+  <div class="orbit o4"><div class="figure">🛸</div></div>
+  <!-- 5. Граммофон -->
+  <div class="orbit o5"><div class="figure">🎷</div></div>
+  <!-- 6. Будильник на ножках -->
+  <div class="orbit o6"><div class="figure">⏰</div></div>
+  <!-- 7. Улитка на ракете -->
+  <div class="orbit o7"><div class="figure">🐌</div></div>
+  <!-- 8. Пингвин на льдине -->
+  <div class="orbit o8"><div class="figure">🐧</div></div>
+  <!-- 9. Глазунья на сковороде -->
+  <div class="orbit o9"><div class="figure">🍳</div></div>
+  <!-- 10. Чашка горячего кофе -->
+  <div class="orbit o10"><div class="figure">☕</div></div>
+  <!-- 11. Шляпа-цилиндр -->
+  <div class="orbit o11"><div class="figure">🎩</div></div>
+  <!-- 12. Космический пончик -->
+  <div class="orbit o12"><div class="figure">🍩</div></div>
+
+  <!-- Центр системы: Крупный пульсирующий и вращающийся круг -->
+  <div class="center-stage">
+    <div class="pulse-disc">
+      <div class="rotating-core">
+        <div class="core-brand">ЧИПЛЬДУК</div>
+        <div class="core-radio-badge">4DUK • LIVE</div>
+      </div>
     </div>
-    <img src="data:image/png;base64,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" alt="4duk" style="height:64px;vertical-align:middle;filter:drop-shadow(0 4px 12px rgba(255,152,0,0.4));">
   </div>
-  <div class="slogan">Радио с неограниченной безответственностью</div>
-  <div class="quote-box">
-    <div id="quote" class="quote-text">«Штуки любимые могут здесь быть»</div>
+
+  <!-- Нижняя панель с сатирической классикой -->
+  <div class="bottom-card">
+    <div class="badge-row">
+      <span class="live-pill">В ЭФИРЕ</span>
+      <span class="station-name">Радио с неограниченной безответственностью</span>
+    </div>
+    <div class="quote-container">
+      <div class="quote q1">«Не шалю, никого не трогаю, починяю примус» — М. Булгаков</div>
+      <div class="quote q2">«Лёд тронулся, господа присяжные заседатели!» — И. Ильф, Е. Петров</div>
+      <div class="quote q3">«Юмор — инверсия здравого смысла. Улыбка разума» — С. Довлатов</div>
+      <div class="quote q4">«Осетрина бывает только одной свежести — первой, она же и последняя» — М. Булгаков</div>
+      <div class="quote q5">«Спасение утопающих — дело рук самих утопающих» — И. Ильф, Е. Петров</div>
+      <div class="quote q6">«Штуки любимые могут здесь быть» — Радио Чипльдук</div>
+    </div>
   </div>
-</div>
 
-<div class="bottom-info">
-  <div class="pill">4DUK.RU • ВЫХОД В МЕНЮ — КНОПКА «АЛИСА»</div>
-</div>
-
-<script>
-(function() {
-  var quotes = [
-    "«Штуки любимые могут здесь быть»",
-    "«Здесь быть любимые Ваши штуки могут»",
-    "«Спасайся кто может и кто не может»",
-    "«Осторожно, работает воображение!»",
-    "«Деревянный пингвин летит на север»",
-    "«Главное — не перепутать педали с кнопками»",
-    "«Вы слушаете то, чего больше нигде нет»",
-    "«В эфире чистая, неподдельная безответственность»",
-    "«Слушайте ушами, думайте Чипльдуком»"
-  ];
-
-  var quoteElem = document.getElementById('quote');
-  var qIdx = 0;
-  setInterval(function() {
-    quoteElem.style.opacity = '0';
-    setTimeout(function() {
-      qIdx = (qIdx + 1) % quotes.length;
-      quoteElem.textContent = quotes[qIdx];
-      quoteElem.style.opacity = '1';
-    }, 600);
-  }, 9000);
-
-  // Настройка Canvas и летающих предметов
-  var canvas = document.getElementById('chiplCanvas');
-  var ctx = canvas.getContext('2d');
-  var W = window.innerWidth;
-  var H = window.innerHeight;
-
-  function resize() {
-    W = canvas.width = window.innerWidth;
-    H = canvas.height = window.innerHeight;
-  }
-  window.addEventListener('resize', resize);
-  resize();
-
-  // Набор предметов: чайник, рыба, шляпа, граммофон, зонт, летающая тарелка, будильник, улитка, воздушный шар, облако
-  var itemsTypes = ['teapot', 'fish', 'hat', 'gramophone', 'umbrella', 'ufo', 'clock', 'snail', 'balloon', 'bubble'];
-
-  var objects = [];
-  var count = 18;
-
-  for (var i = 0; i < count; i++) {
-    objects.push({
-      x: Math.random() * (W - 100) + 50,
-      y: Math.random() * (H - 100) + 50,
-      vx: (Math.random() - 0.5) * 1.8,
-      vy: (Math.random() - 0.5) * 1.6,
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 0.02,
-      size: Math.random() * 24 + 32,
-      type: itemsTypes[i % itemsTypes.length],
-      color: ['#FF9800', '#FFC107', '#AB47BC', '#42A5F5', '#26A69A', '#FF7043', '#E91E63'][i % 7],
-      alpha: Math.random() * 0.4 + 0.45
-    });
-  }
-
-  function drawItem(obj) {
-    ctx.save();
-    ctx.translate(obj.x, obj.y);
-    ctx.rotate(obj.rot);
-    ctx.globalAlpha = obj.alpha;
-    ctx.fillStyle = obj.color;
-    ctx.strokeStyle = obj.color;
-    ctx.lineWidth = 2.5;
-
-    var s = obj.size;
-
-    switch (obj.type) {
-      case 'teapot':
-        // Чайник
-        ctx.beginPath();
-        ctx.arc(0, 0, s * 0.5, 0, Math.PI * 2);
-        ctx.fill();
-        // Носик
-        ctx.beginPath();
-        ctx.moveTo(s * 0.4, -s * 0.1);
-        ctx.lineTo(s * 0.8, -s * 0.5);
-        ctx.stroke();
-        // Ручка
-        ctx.beginPath();
-        ctx.arc(-s * 0.5, 0, s * 0.3, Math.PI * 0.5, Math.PI * 1.5);
-        ctx.stroke();
-        // Крышечка
-        ctx.beginPath();
-        ctx.arc(0, -s * 0.55, s * 0.12, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-
-      case 'fish':
-        // Рыба
-        ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.6, s * 0.3, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Хвост
-        ctx.beginPath();
-        ctx.moveTo(-s * 0.5, 0);
-        ctx.lineTo(-s * 0.9, -s * 0.35);
-        ctx.lineTo(-s * 0.9, s * 0.35);
-        ctx.closePath();
-        ctx.fill();
-        // Глаз
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(s * 0.35, -s * 0.08, s * 0.08, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-
-      case 'hat':
-        // Шляпа-цилиндр
-        ctx.fillRect(-s * 0.35, -s * 0.5, s * 0.7, s * 0.7);
-        ctx.fillRect(-s * 0.7, s * 0.15, s * 1.4, s * 0.12);
-        break;
-
-      case 'gramophone':
-        // Граммофон
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(s * 0.8, -s * 0.6);
-        ctx.lineTo(s * 0.8, s * 0.6);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillRect(-s * 0.5, s * 0.1, s * 0.5, s * 0.3);
-        break;
-
-      case 'ufo':
-        // Летающая тарелка
-        ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.7, s * 0.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(0, -s * 0.1, s * 0.28, Math.PI, 0);
-        ctx.stroke();
-        break;
-
-      case 'clock':
-        // Будильник
-        ctx.beginPath();
-        ctx.arc(0, 0, s * 0.45, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, -s * 0.28);
-        ctx.lineTo(s * 0.18, 0);
-        ctx.stroke();
-        // Звонки-ушки
-        ctx.beginPath();
-        ctx.arc(-s * 0.35, -s * 0.4, s * 0.12, 0, Math.PI * 2);
-        ctx.arc(s * 0.35, -s * 0.4, s * 0.12, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-
-      case 'umbrella':
-        // Зонтик
-        ctx.beginPath();
-        ctx.arc(0, 0, s * 0.5, Math.PI, 0);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, s * 0.6);
-        ctx.arc(-s * 0.1, s * 0.6, s * 0.1, 0, Math.PI);
-        ctx.stroke();
-        break;
-
-      default:
-        // Пузырь Чипльдука
-        ctx.beginPath();
-        ctx.arc(0, 0, s * 0.4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(-s * 0.12, -s * 0.12, s * 0.12, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-    }
-
-    ctx.restore();
-  }
-
-  function tick() {
-    ctx.clearRect(0, 0, W, H);
-
-    for (var i = 0; i < objects.length; i++) {
-      var obj = objects[i];
-      obj.x += obj.vx;
-      obj.y += obj.vy;
-      obj.rot += obj.vrot;
-
-      // Отскок от границ
-      if (obj.x < 40) { obj.x = 40; obj.vx *= -1; }
-      if (obj.x > W - 40) { obj.x = W - 40; obj.vx *= -1; }
-      if (obj.y < 40) { obj.y = 40; obj.vy *= -1; }
-      if (obj.y > H - 40) { obj.y = H - 40; obj.vy *= -1; }
-
-      drawItem(obj);
-    }
-
-    requestAnimationFrame(tick);
-  }
-
-  tick();
-})();
-</script>
 </body>
 </html>

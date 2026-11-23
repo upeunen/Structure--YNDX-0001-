@@ -182,15 +182,326 @@ object StationMediaManager {
         } catch (_: Exception) {}
     }
 
+    fun generateRandomChiplHtml(): String {
+        val quotes = listOf(
+            "«Не шалю, никого не трогаю, починяю примус» — М. Булгаков",
+            "«Лёд тронулся, господа присяжные заседатели!» — И. Ильф, Е. Петров",
+            "«Юмор — инверсия здравого смысла. Улыбка разума» — С. Довлатов",
+            "«Осетрина бывает только одной свежести — первой, она же и последняя» — М. Булгаков",
+            "«Спасение утопающих — дело рук самих утопающих» — И. Ильф, Е. Петров",
+            "«Штуки любимые могут здесь быть» — Радио Чипльдук",
+            "«Командовать парадом буду я!» — И. Ильф, Е. Петров",
+            "«Никогда и ничего не просите у тех, кто сильнее вас» — М. Булгаков",
+            "«Безумие — это здравый смысл, доведенный до крайности» — С. Довлатов",
+            "«Знойная женщина — мечта поэта» — И. Ильф, Е. Петров",
+            "«Рукописи не горят» — М. Булгаков",
+            "«Автомобиль — не роскошь, а средство передвижения» — И. Ильф, Е. Петров",
+            "«Правду говорить легко и приятно» — М. Булгаков",
+            "«Пилите, Шура, пилите, они золотые!» — И. Ильф, Е. Петров",
+            "«Вы слушаете то, чего больше нигде нет» — Радио Чипльдук",
+            "«Почём опиум для народа?» — И. Ильф, Е. Петров",
+            "«Помилуйте, королева, разве я позволил бы налить даме водки? Это чистый спирт!» — М. Булгаков",
+            "«Утром деньги — вечером стулья» — И. Ильф, Е. Петров",
+            "«Слушайте ушами, думайте Чипльдуком» — Радио Чипльдук",
+            "«Деревянный пингвин летит строго на север» — Радио Чипльдук"
+        ).shuffled().take(6)
+
+        val figuresPool = listOf(
+            "🐱", "🫖", "🐟", "🛸", "🎷", "⏰", "🐌", "🐧", "🍳", "☕", "🎩", "🍩",
+            "🦆", "🧀", "🚀", "🎭", "🥑", "🎪", "📻", "🍌", "🐸", "🐢", "🍕", "🥕"
+        ).shuffled().take(12)
+
+        val rand = java.util.Random()
+        val orbitStyles = StringBuilder()
+        val orbitHtml = StringBuilder()
+
+        for (i in figuresPool.indices) {
+            val idx = i + 1
+            val figure = figuresPool[i]
+            val diameter = 320 + i * 44 + rand.nextInt(35)
+            val duration = 8.0 + rand.nextDouble() * 32.0
+            val delay = -(rand.nextDouble() * duration)
+            val isClockwise = rand.nextBoolean()
+            val animName = if (isClockwise) "orbitClockwise" else "orbitCounter"
+            val tumbleType = when (rand.nextInt(3)) {
+                0 -> "tumbleA"
+                1 -> "tumbleB"
+                else -> "tumbleC"
+            }
+            val tumbleDur = 3.0 + rand.nextDouble() * 3.5
+            val fontSize = 34 + rand.nextInt(14)
+
+            orbitStyles.append("""
+  .o$idx { width: ${diameter}px; height: ${diameter}px; animation: $animName ${String.format(java.util.Locale.US, "%.1f", duration)}s linear infinite; animation-delay: ${String.format(java.util.Locale.US, "%.1f", delay)}s; }
+  .o$idx .figure { animation: $tumbleType ${String.format(java.util.Locale.US, "%.1f", tumbleDur)}s ease-in-out infinite; font-size: ${fontSize}px; }
+""")
+            orbitHtml.append("""  <div class="orbit o$idx"><div class="figure">$figure</div></div>${"\n"}""")
+        }
+
+        val quotesHtml = StringBuilder()
+        for (i in quotes.indices) {
+            val qIdx = i + 1
+            quotesHtml.append("""      <div class="quote q$qIdx">${quotes[i]}</div>${"\n"}""")
+        }
+
+        return """<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ЧипльДук — Радио с неограниченной безответственностью</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #000000;
+    color: #EEEEEE;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    user-select: none;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .space-glow {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    width: 900px;
+    height: 900px;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(255, 179, 0, 0.12) 0%, rgba(171, 71, 188, 0.08) 40%, rgba(30, 136, 229, 0.03) 65%, transparent 75%);
+    pointer-events: none;
+    z-index: 1;
+    animation: glowShift 12s ease-in-out infinite alternate;
+  }
+  @keyframes glowShift {
+    0% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.7; }
+    50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+    100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.8; }
+  }
+  .center-stage {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .pulse-disc {
+    width: 270px;
+    height: 270px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #1F1F28 0%, #121217 65%, #0A0A0D 100%);
+    border: 3px solid #FFB300;
+    box-shadow: 0 0 35px rgba(255, 179, 0, 0.55), 0 0 80px rgba(171, 71, 188, 0.35), inset 0 0 30px rgba(255, 179, 0, 0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    animation: breathPulse 4.2s ease-in-out infinite alternate;
+  }
+  @keyframes breathPulse {
+    0% {
+      transform: scale(0.92);
+      box-shadow: 0 0 25px rgba(255, 179, 0, 0.45), 0 0 60px rgba(171, 71, 188, 0.25), inset 0 0 20px rgba(255, 179, 0, 0.15);
+      border-color: #FFB300;
+    }
+    50% {
+      transform: scale(1.08);
+      box-shadow: 0 0 50px rgba(255, 179, 0, 0.8), 0 0 110px rgba(171, 71, 188, 0.55), inset 0 0 45px rgba(255, 179, 0, 0.35);
+      border-color: #FFA000;
+    }
+    100% {
+      transform: scale(0.95);
+      box-shadow: 0 0 30px rgba(255, 179, 0, 0.5), 0 0 75px rgba(171, 71, 188, 0.3), inset 0 0 25px rgba(255, 179, 0, 0.2);
+      border-color: #FF8F00;
+    }
+  }
+  .rotating-core {
+    width: 190px;
+    height: 190px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    animation: slowSpin 26s linear infinite;
+  }
+  @keyframes slowSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .core-brand {
+    font-size: 34px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    background: linear-gradient(135deg, #FFF3E0 0%, #FFB300 50%, #FF6F00 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-shadow: 0 4px 20px rgba(255, 179, 0, 0.4);
+    margin-bottom: 2px;
+  }
+  .core-radio-badge {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: #E1BEE7;
+    background: rgba(171, 71, 188, 0.25);
+    border: 1px solid rgba(171, 71, 188, 0.5);
+    padding: 3px 12px;
+    border-radius: 20px;
+  }
+  .orbit {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .figure {
+    position: absolute;
+    top: 50%;
+    left: 100%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 4px 14px rgba(0,0,0,0.85));
+    will-change: transform;
+  }
+  @keyframes orbitClockwise {
+    from { transform: translate(-50%, -50%) rotate(0deg); }
+    to { transform: translate(-50%, -50%) rotate(360deg); }
+  }
+  @keyframes orbitCounter {
+    from { transform: translate(-50%, -50%) rotate(360deg); }
+    to { transform: translate(-50%, -50%) rotate(0deg); }
+  }
+  @keyframes tumbleA {
+    0% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
+    50% { transform: translate(-50%, -50%) rotate(25deg) scale(1.15); }
+    100% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
+  }
+  @keyframes tumbleB {
+    0% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
+    50% { transform: translate(-50%, -50%) rotate(-30deg) scale(0.85); }
+    100% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
+  }
+  @keyframes tumbleC {
+    0% { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+    100% { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
+  }
+$orbitStyles
+  .bottom-card {
+    position: absolute;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    max-width: 860px;
+    width: 90%;
+    background: rgba(18, 18, 24, 0.78);
+    border: 1px solid rgba(255, 179, 0, 0.25);
+    border-radius: 20px;
+    padding: 18px 32px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
+    text-align: center;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .badge-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .live-pill {
+    background: #E53935;
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    box-shadow: 0 0 12px rgba(229, 57, 53, 0.55);
+  }
+  .station-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #FFB300;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+  .quote-container {
+    height: 48px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .quote {
+    position: absolute;
+    width: 100%;
+    font-size: 18px;
+    font-weight: 500;
+    font-style: italic;
+    color: #FFE082;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.9);
+    opacity: 0;
+    transform: translateY(10px);
+    animation: quoteFade 60s infinite;
+  }
+  .q1 { animation-delay: 0s; }
+  .q2 { animation-delay: 10s; }
+  .q3 { animation-delay: 20s; }
+  .q4 { animation-delay: 30s; }
+  .q5 { animation-delay: 40s; }
+  .q6 { animation-delay: 50s; }
+  @keyframes quoteFade {
+    0% { opacity: 0; transform: translateY(12px); }
+    2% { opacity: 1; transform: translateY(0); }
+    14% { opacity: 1; transform: translateY(0); }
+    16% { opacity: 0; transform: translateY(-12px); }
+    100% { opacity: 0; }
+  }
+</style>
+</head>
+<body>
+  <div class="space-glow"></div>
+$orbitHtml
+  <div class="center-stage">
+    <div class="pulse-disc">
+      <div class="rotating-core">
+        <div class="core-brand">ЧИПЛЬДУК</div>
+        <div class="core-radio-badge">4DUK • LIVE</div>
+      </div>
+    </div>
+  </div>
+  <div class="bottom-card">
+    <div class="badge-row">
+      <span class="live-pill">В ЭФИРЕ</span>
+      <span class="station-name">Радио с неограниченной безответственностью</span>
+    </div>
+    <div class="quote-container">
+$quotesHtml    </div>
+  </div>
+</body>
+</html>"""
+    }
+
     suspend fun ensureChiplDeployed(context: Context, adbClient: AdbClient): Boolean = withContext(Dispatchers.IO) {
         try {
-            val assetStream: InputStream = context.assets.open("chipl.html")
-            val bytes = assetStream.use { it.readBytes() }
-            val checkRes = adbClient.execute("/system/bin/busybox-smp ls -l $REMOTE_CHIPL_PATH")
-            val currentLen = checkRes.getOrNull()?.split(Regex("\\s+"))?.getOrNull(4)?.toLongOrNull() ?: -1L
-            if (currentLen == bytes.size.toLong()) {
-                return@withContext true
-            }
+            val htmlContent = generateRandomChiplHtml()
+            val bytes = htmlContent.toByteArray(Charsets.UTF_8)
 
             val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
             val tmpB64 = "/data/local/tmp/chipl.b64"
@@ -233,13 +544,13 @@ object StationMediaManager {
 
     suspend fun pauseChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("input keyevent 127; input keyevent 85")
+            adbClient.execute("input keyevent 127; input keyevent 86; am force-stop org.videolan.vlc")
         } catch (_: Exception) {}
     }
 
     suspend fun resumeChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\"")
+            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\" --ez from_start true")
         } catch (_: Exception) {}
     }
 

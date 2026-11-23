@@ -186,7 +186,7 @@ object StationMediaManager {
 
     fun generateRandomChiplHtml(context: Context): String {
         val rand = java.util.Random()
-        val phrases = generatePelevinPhrases(context, count = 6)
+        val phrases = getRandomHaiku(context, count = 6)
 
         val quotesHtml = StringBuilder()
         val quoteStyles = StringBuilder()
@@ -202,7 +202,7 @@ object StationMediaManager {
                 else -> Pair(25 + rand.nextInt(30), 56 + rand.nextInt(12))
             }
 
-            val delaySec = i * 75
+            val delaySec = i * 130
             quoteStyles.append("""
   .q$qIdx {
     top: ${topPercent}%;
@@ -210,7 +210,7 @@ object StationMediaManager {
     animation-delay: ${delaySec}s;
   }
 """)
-            quotesHtml.append("  <div class=\"floating-quote q$qIdx\">«${phrases[i]}»</div>\n")
+            quotesHtml.append("  <div class=\"floating-quote q$qIdx\">${phrases[i]}</div>\n")
         }
 
         // 4 случайные разношерстные фигурки крупного размера (48-74px), вписанные в экран
@@ -326,30 +326,27 @@ object StationMediaManager {
 
 $orbitStyles
 
-  /* Всплывающие цитаты в случайных местах экрана */
+  /* Парящие японские хокку без рамок прямо на черном фоне OLED */
   .floating-quote {
     position: absolute;
-    max-width: 540px;
-    background: #0A0A0D;
-    border: 1px solid #282832;
-    border-radius: 16px;
-    padding: 16px 26px;
-    font-size: 20px;
-    font-weight: 500;
-    line-height: 1.45;
-    color: #FFE082;
+    max-width: 500px;
+    font-size: 21px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: #FFD54F;
+    font-style: italic;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98);
     opacity: 0;
     z-index: 25;
-    animation: pelevinFade 450s infinite;
+    animation: haikuFade 780s infinite;
     pointer-events: none;
-    box-sizing: border-box;
   }
 
 $quoteStyles
 
-  @keyframes pelevinFade {
+  @keyframes haikuFade {
     0% { opacity: 0; transform: translateY(8px); }
-    0.6% { opacity: 1; transform: translateY(0); }
+    0.8% { opacity: 1; transform: translateY(0); }
     15.8% { opacity: 1; transform: translateY(0); }
     16.6% { opacity: 0; transform: translateY(-8px); }
     100% { opacity: 0; }
@@ -358,7 +355,7 @@ $quoteStyles
 </head>
 <body>
 
-  <!-- 4 случайные разношерстные фигурки случайного размера -->
+  <!-- 4 случайные разношерстные фигурки крупного размера -->
 $orbitHtml
 
   <!-- Центральный минималистичный круг с официальным фавиконом Чипльдука -->
@@ -368,75 +365,28 @@ $orbitHtml
     </div>
   </div>
 
-  <!-- Всплывающие фразы Пелевина в случайных координатах -->
+  <!-- Всплывающие случайные японские хокку -->
 $quotesHtml
 </body>
 </html>"""
     }
 
-    private fun generatePelevinPhrases(context: Context, count: Int = 6): List<String> {
+    private fun getRandomHaiku(context: Context, count: Int = 6): List<String> {
         val rand = java.util.Random()
         val text = try {
-            context.assets.open("pelevin.txt").bufferedReader().use { it.readText() }
+            context.assets.open("haiku.txt").bufferedReader().use { it.readText() }
         } catch (_: Exception) { "" }
 
         if (text.isBlank()) {
-            return listOf("Штуки любимые могут здесь быть.")
+            return listOf("Старый пруд.<br>Прыгнула в воду лягушка.<br>Всплеск в тишине.<br>— Мацуо Басё")
         }
 
-        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (words.size < 50) return listOf("Штуки любимые могут здесь быть.")
+        val entries = text.split("===")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .shuffled(rand)
 
-        val index = HashMap<String, MutableList<Int>>()
-        val starts = ArrayList<Int>()
-
-        for (i in words.indices) {
-            val w = words[i]
-            val clean = w.replace(Regex("[^a-zA-Zа-яА-ЯёЁ0-9]"), "").lowercase(Locale.ROOT)
-            if (clean.isNotEmpty()) {
-                index.getOrPut(clean) { ArrayList() }.add(i)
-            }
-            if (w.isNotEmpty() && w[0].isUpperCase() && clean.length > 2) {
-                starts.add(i)
-            }
-        }
-
-        if (starts.isEmpty()) return listOf("Штуки любимые могут здесь быть.")
-
-        val phrases = ArrayList<String>()
-        for (n in 0 until count) {
-            var bestPhrase = ""
-            for (attempt in 0..20) {
-                val startIdx = starts[rand.nextInt(starts.size)]
-                val phrase = ArrayList<String>()
-                phrase.add(words[startIdx])
-                var currIdx = startIdx
-
-                for (step in 0..22) {
-                    val clean = words[currIdx].replace(Regex("[^a-zA-Zа-яА-ЯёЁ0-9]"), "").lowercase(Locale.ROOT)
-                    val candidates = index[clean]
-                    if (candidates.isNullOrEmpty()) break
-
-                    currIdx = candidates[rand.nextInt(candidates.size)] + 1
-                    if (currIdx >= words.size) break
-
-                    val nextWord = words[currIdx]
-                    phrase.add(nextWord)
-
-                    if ((nextWord.endsWith(".") || nextWord.endsWith("!") || nextWord.endsWith("?")) && phrase.size >= 8) {
-                        bestPhrase = phrase.joinToString(" ").trim()
-                        break
-                    }
-                }
-                if (bestPhrase.isNotEmpty()) break
-            }
-            if (bestPhrase.isEmpty()) {
-                val safeStart = rand.nextInt((words.size - 12).coerceAtLeast(1))
-                bestPhrase = words.subList(safeStart, (safeStart + 10).coerceAtMost(words.size)).joinToString(" ") + "."
-            }
-            phrases.add(bestPhrase)
-        }
-        return phrases
+        return entries.take(count).map { it.replace("\n", "<br>") }
     }
 
     suspend fun ensureChiplDeployed(context: Context, adbClient: AdbClient): Boolean = withContext(Dispatchers.IO) {
@@ -474,10 +424,10 @@ $quotesHtml
             adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
             // 3. Включаем экран, предотвращаем засыпание
             adbClient.execute("svc power stayon true; input keyevent 224")
-            // 4. Запускаем фоном аудиопоток через VLC
-            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\" --ez from_start true")
+            // 4. Запускаем фоном аудиопоток через надежный VideoPlayerActivity с кэшированием 8 секунд
+            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" --ei network-caching 8000 --es extra_network_caching 8000")
             // Небольшая задержка, чтобы плеер подхватил поток
-            kotlinx.coroutines.delay(400)
+            kotlinx.coroutines.delay(600)
             // 5. Запускаем чистую заставку chipl.html на весь экран
             adbClient.execute("am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_CHIPL_PATH -t text/html")
         } catch (_: Exception) {}
@@ -491,7 +441,7 @@ $quotesHtml
 
     suspend fun resumeChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\" --ez from_start true")
+            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" --ei network-caching 8000 --es extra_network_caching 8000")
         } catch (_: Exception) {}
     }
 

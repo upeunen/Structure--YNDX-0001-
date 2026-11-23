@@ -376,6 +376,24 @@ class TorrServerClient(
         }
     }
 
+    // Удаление раздачи из TorrServer и полное освобождение дискового кэша
+    suspend fun deleteTorrent(torrentHash: String): Boolean = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL("$baseUrl/api/torrents/$torrentHash")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "DELETE"
+                connectTimeout = 3000
+                readTimeout = 3000
+            }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
     // Ожидание реального наполнения стартового буфера перед запуском видеоплеера
     suspend fun waitForBuffer(
         torrentHash: String,

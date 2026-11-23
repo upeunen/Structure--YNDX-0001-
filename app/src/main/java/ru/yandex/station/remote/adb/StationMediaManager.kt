@@ -22,6 +22,8 @@ data class MediaPlaybackInfo(
 
 object StationMediaManager {
     private const val REMOTE_DEX_PATH = "/data/local/tmp/station_media.dex"
+    private const val REMOTE_PRELOAD_PATH = "/data/local/tmp/preload.html"
+    private const val REMOTE_CHIPL_PATH = "/data/local/tmp/chipl.html"
     private const val REMOTE_CLASS = "ru.yandex.station.media.StationMediaTool"
     private const val SU_PREFIX = "su 0 /system/bin/sh -c 'CLASSPATH=/data/local/tmp/station_media.dex app_process /data/local/tmp ru.yandex.station.media.StationMediaTool"
 
@@ -131,6 +133,114 @@ object StationMediaManager {
         } catch (e: Exception) {
             false
         }
+    }
+
+    suspend fun ensurePreloadDeployed(context: Context, adbClient: AdbClient): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val assetStream: InputStream = context.assets.open("preload.html")
+            val bytes = assetStream.use { it.readBytes() }
+            val checkRes = adbClient.execute("/system/bin/busybox-smp ls -l $REMOTE_PRELOAD_PATH")
+            val currentLen = checkRes.getOrNull()?.split(Regex("\\s+"))?.getOrNull(4)?.toLongOrNull() ?: -1L
+            if (currentLen == bytes.size.toLong()) {
+                return@withContext true
+            }
+
+            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            val tmpB64 = "/data/local/tmp/preload.b64"
+            adbClient.execute("rm -f $tmpB64 $REMOTE_PRELOAD_PATH")
+
+            val chunkSize = 1500
+            var i = 0
+            while (i < b64.length) {
+                val end = minOf(i + chunkSize, b64.length)
+                val part = b64.substring(i, end)
+                adbClient.execute("printf '%s' '$part' >> $tmpB64")
+                i += chunkSize
+            }
+
+            val deployRes = adbClient.execute("/system/bin/busybox-smp base64 -d $tmpB64 > $REMOTE_PRELOAD_PATH && rm -f $tmpB64 && chmod 777 $REMOTE_PRELOAD_PATH")
+            deployRes.isSuccess
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun showTvPreload(adbClient: AdbClient, title: String) = withContext(Dispatchers.IO) {
+        try {
+            val safeTitle = title.replace("'", "").replace("\"", "").replace("/", "").trim().take(60)
+            val cmd = "/system/bin/busybox-smp sed -i 's|<div class=\"movie-title\">.*</div>|<div class=\"movie-title\">$safeTitle</div>|' $REMOTE_PRELOAD_PATH; " +
+                      "am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_PRELOAD_PATH -t text/html"
+            adbClient.execute(cmd)
+        } catch (_: Exception) {}
+    }
+
+    suspend fun hideTvPreload(adbClient: AdbClient) = withContext(Dispatchers.IO) {
+        try {
+            adbClient.execute("am force-stop com.android.htmlviewer")
+        } catch (_: Exception) {}
+    }
+
+    suspend fun ensureChiplDeployed(context: Context, adbClient: AdbClient): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val assetStream: InputStream = context.assets.open("chipl.html")
+            val bytes = assetStream.use { it.readBytes() }
+            val checkRes = adbClient.execute("/system/bin/busybox-smp ls -l $REMOTE_CHIPL_PATH")
+            val currentLen = checkRes.getOrNull()?.split(Regex("\\s+"))?.getOrNull(4)?.toLongOrNull() ?: -1L
+            if (currentLen == bytes.size.toLong()) {
+                return@withContext true
+            }
+
+            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            val tmpB64 = "/data/local/tmp/chipl.b64"
+            adbClient.execute("rm -f $tmpB64 $REMOTE_CHIPL_PATH")
+
+            val chunkSize = 1500
+            var i = 0
+            while (i < b64.length) {
+                val end = minOf(i + chunkSize, b64.length)
+                val part = b64.substring(i, end)
+                adbClient.execute("printf '%s' '$part' >> $tmpB64")
+                i += chunkSize
+            }
+
+            val deployRes = adbClient.execute("/system/bin/busybox-smp base64 -d $tmpB64 > $REMOTE_CHIPL_PATH && rm -f $tmpB64 && chmod 777 $REMOTE_CHIPL_PATH")
+            deployRes.isSuccess
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun showTvChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
+        try {
+            // 1. Останавливаем лишние приложения
+            adbClient.execute("am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; am force-stop com.softwinner.fireplayer")
+            // 2. Включаем экран, предотвращаем засыпание
+            adbClient.execute("svc power stayon true; input keyevent 224")
+            // 3. Запускаем фоном аудиопоток через VLC
+            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\" --ez from_start true")
+            // Небольшая задержка, чтобы плеер подхватил поток
+            kotlinx.coroutines.delay(400)
+            // 4. Запускаем заставку HTMLViewer на весь экран
+            adbClient.execute("am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_CHIPL_PATH -t text/html")
+        } catch (_: Exception) {}
+    }
+
+    suspend fun pauseChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
+        try {
+            adbClient.execute("input keyevent 127; input keyevent 85")
+        } catch (_: Exception) {}
+    }
+
+    suspend fun resumeChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
+        try {
+            adbClient.execute("am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\"")
+        } catch (_: Exception) {}
+    }
+
+    suspend fun hideTvChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
+        try {
+            adbClient.execute("am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; input keyevent 86")
+        } catch (_: Exception) {}
     }
 
     private fun parseMediaInfo(text: String): MediaPlaybackInfo? {

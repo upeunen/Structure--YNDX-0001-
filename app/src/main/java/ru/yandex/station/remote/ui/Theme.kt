@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 val OledBlack = Color(0xFF000000)
 val DarkSurface = Color(0xFF141417)
 val DarkSurfaceElevated = Color(0xFF1F1F24)
+val DarkBorder = Color(0xFF2A2A30)
 val AccentYandex = Color(0xFFFFCC00)
 val AccentRed = Color(0xFFFF334B)
 val AccentBlue = Color(0xFF3B82F6)

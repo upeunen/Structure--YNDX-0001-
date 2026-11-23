@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ЧипльДук - Радио с неограниченной безответственностью</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #060609;
+    color: #EEEEEE;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    user-select: none;
+    position: relative;
+  }
+
+  /* Фоновый радиальный свет */
+  .bg-glow {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 800px;
+    height: 800px;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(255, 152, 0, 0.08) 0%, rgba(156, 39, 176, 0.04) 45%, transparent 70%);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Холст для летающих предметов */
+  #chiplCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+  }
+
+  /* Центральный интерфейс радиостанции */
+  .center-card {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: rgba(18, 18, 24, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-radius: 28px;
+    padding: 34px 50px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+    text-align: center;
+    max-width: 740px;
+    pointer-events: none;
+  }
+
+  .logo-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #E53935;
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    box-shadow: 0 0 16px rgba(229, 57, 53, 0.6);
+  }
+
+  .live-dot {
+    width: 8px;
+    height: 8px;
+    background: #FFFFFF;
+    border-radius: 50%;
+    animation: livePulse 1.2s infinite alternate;
+  }
+
+  @keyframes livePulse {
+    from { opacity: 0.3; transform: scale(0.8); }
+    to { opacity: 1; transform: scale(1.2); }
+  }
+
+  .title {
+    font-size: 44px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    background: linear-gradient(135deg, #FFC107 0%, #FF9800 50%, #FF5722 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .slogan {
+    font-size: 15px;
+    font-weight: 500;
+    color: #B0B0C0;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 22px;
+  }
+
+  /* Бегущая/меняющаяся цитата */
+  .quote-box {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .quote-text {
+    font-size: 20px;
+    font-weight: 400;
+    font-style: italic;
+    color: #FFE082;
+    transition: opacity 0.6s ease;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+  }
+
+  .bottom-info {
+    position: absolute;
+    bottom: 24px;
+    left: 0;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    z-index: 5;
+    pointer-events: none;
+  }
+
+  .pill {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 30px;
+    padding: 8px 20px;
+    font-size: 13px;
+    color: #888899;
+    letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-glow"></div>
+<canvas id="chiplCanvas"></canvas>
+
+<div class="center-card">
+  <div class="logo-row">
+    <div class="live-badge">
+      <div class="live-dot"></div>
+      LIVE
+    </div>
+    <div class="title">ЧИПЛЬДУК</div>
+  </div>
+  <div class="slogan">Радио с неограниченной безответственностью</div>
+  <div class="quote-box">
+    <div id="quote" class="quote-text">«Штуки любимые могут здесь быть»</div>
+  </div>
+</div>
+
+<div class="bottom-info">
+  <div class="pill">4DUK.RU • ВЫХОД В МЕНЮ — КНОПКА «АЛИСА»</div>
+</div>
+
+<script>
+(function() {
+  var quotes = [
+    "«Штуки любимые могут здесь быть»",
+    "«Здесь быть любимые Ваши штуки могут»",
+    "«Спасайся кто может и кто не может»",
+    "«Осторожно, работает воображение!»",
+    "«Деревянный пингвин летит на север»",
+    "«Главное — не перепутать педали с кнопками»",
+    "«Вы слушаете то, чего больше нигде нет»",
+    "«В эфире чистая, неподдельная безответственность»",
+    "«Слушайте ушами, думайте Чипльдуком»"
+  ];
+
+  var quoteElem = document.getElementById('quote');
+  var qIdx = 0;
+  setInterval(function() {
+    quoteElem.style.opacity = '0';
+    setTimeout(function() {
+      qIdx = (qIdx + 1) % quotes.length;
+      quoteElem.textContent = quotes[qIdx];
+      quoteElem.style.opacity = '1';
+    }, 600);
+  }, 9000);
+
+  // Настройка Canvas и летающих предметов
+  var canvas = document.getElementById('chiplCanvas');
+  var ctx = canvas.getContext('2d');
+  var W = window.innerWidth;
+  var H = window.innerHeight;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Набор предметов: чайник, рыба, шляпа, граммофон, зонт, летающая тарелка, будильник, улитка, воздушный шар, облако
+  var itemsTypes = ['teapot', 'fish', 'hat', 'gramophone', 'umbrella', 'ufo', 'clock', 'snail', 'balloon', 'bubble'];
+
+  var objects = [];
+  var count = 18;
+
+  for (var i = 0; i < count; i++) {
+    objects.push({
+      x: Math.random() * (W - 100) + 50,
+      y: Math.random() * (H - 100) + 50,
+      vx: (Math.random() - 0.5) * 1.8,
+      vy: (Math.random() - 0.5) * 1.6,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.02,
+      size: Math.random() * 24 + 32,
+      type: itemsTypes[i % itemsTypes.length],
+      color: ['#FF9800', '#FFC107', '#AB47BC', '#42A5F5', '#26A69A', '#FF7043', '#E91E63'][i % 7],
+      alpha: Math.random() * 0.4 + 0.45
+    });
+  }
+
+  function drawItem(obj) {
+    ctx.save();
+    ctx.translate(obj.x, obj.y);
+    ctx.rotate(obj.rot);
+    ctx.globalAlpha = obj.alpha;
+    ctx.fillStyle = obj.color;
+    ctx.strokeStyle = obj.color;
+    ctx.lineWidth = 2.5;
+
+    var s = obj.size;
+
+    switch (obj.type) {
+      case 'teapot':
+        // Чайник
+        ctx.beginPath();
+        ctx.arc(0, 0, s * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Носик
+        ctx.beginPath();
+        ctx.moveTo(s * 0.4, -s * 0.1);
+        ctx.lineTo(s * 0.8, -s * 0.5);
+        ctx.stroke();
+        // Ручка
+        ctx.beginPath();
+        ctx.arc(-s * 0.5, 0, s * 0.3, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.stroke();
+        // Крышечка
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.55, s * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
+      case 'fish':
+        // Рыба
+        ctx.beginPath();
+        ctx.ellipse(0, 0, s * 0.6, s * 0.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Хвост
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.5, 0);
+        ctx.lineTo(-s * 0.9, -s * 0.35);
+        ctx.lineTo(-s * 0.9, s * 0.35);
+        ctx.closePath();
+        ctx.fill();
+        // Глаз
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(s * 0.35, -s * 0.08, s * 0.08, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
+      case 'hat':
+        // Шляпа-цилиндр
+        ctx.fillRect(-s * 0.35, -s * 0.5, s * 0.7, s * 0.7);
+        ctx.fillRect(-s * 0.7, s * 0.15, s * 1.4, s * 0.12);
+        break;
+
+      case 'gramophone':
+        // Граммофон
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(s * 0.8, -s * 0.6);
+        ctx.lineTo(s * 0.8, s * 0.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-s * 0.5, s * 0.1, s * 0.5, s * 0.3);
+        break;
+
+      case 'ufo':
+        // Летающая тарелка
+        ctx.beginPath();
+        ctx.ellipse(0, 0, s * 0.7, s * 0.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.1, s * 0.28, Math.PI, 0);
+        ctx.stroke();
+        break;
+
+      case 'clock':
+        // Будильник
+        ctx.beginPath();
+        ctx.arc(0, 0, s * 0.45, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -s * 0.28);
+        ctx.lineTo(s * 0.18, 0);
+        ctx.stroke();
+        // Звонки-ушки
+        ctx.beginPath();
+        ctx.arc(-s * 0.35, -s * 0.4, s * 0.12, 0, Math.PI * 2);
+        ctx.arc(s * 0.35, -s * 0.4, s * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
+      case 'umbrella':
+        // Зонтик
+        ctx.beginPath();
+        ctx.arc(0, 0, s * 0.5, Math.PI, 0);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, s * 0.6);
+        ctx.arc(-s * 0.1, s * 0.6, s * 0.1, 0, Math.PI);
+        ctx.stroke();
+        break;
+
+      default:
+        // Пузырь Чипльдука
+        ctx.beginPath();
+        ctx.arc(0, 0, s * 0.4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(-s * 0.12, -s * 0.12, s * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+    }
+
+    ctx.restore();
+  }
+
+  function tick() {
+    ctx.clearRect(0, 0, W, H);
+
+    for (var i = 0; i < objects.length; i++) {
+      var obj = objects[i];
+      obj.x += obj.vx;
+      obj.y += obj.vy;
+      obj.rot += obj.vrot;
+
+      // Отскок от границ
+      if (obj.x < 40) { obj.x = 40; obj.vx *= -1; }
+      if (obj.x > W - 40) { obj.x = W - 40; obj.vx *= -1; }
+      if (obj.y < 40) { obj.y = 40; obj.vy *= -1; }
+      if (obj.y > H - 40) { obj.y = H - 40; obj.vy *= -1; }
+
+      drawItem(obj);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  tick();
+})();
+</script>
+</body>
+</html>

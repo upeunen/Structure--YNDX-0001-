@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
@@ -89,9 +90,11 @@ class MainActivity : ComponentActivity() {
                             containerColor = DarkSurface,
                             contentColor = AccentYandex
                         ) {
-                            // 1. Кинозал (свои фильмы, закладки, плеер)
+                            // 1. Кинозал (свои фильмы, закладки, плеер, витрина)
                             NavigationBarItem(
-                                selected = uiState.activeAppScreen == AppScreen.CINEMA,
+                                selected = uiState.activeAppScreen == AppScreen.CINEMA ||
+                                        uiState.activeAppScreen == AppScreen.SHOWCASE ||
+                                        uiState.activeAppScreen == AppScreen.COLLECTIONS,
                                 onClick = { viewModel.setAppScreen(AppScreen.CINEMA) },
                                 icon = {
                                     Icon(
@@ -109,21 +112,21 @@ class MainActivity : ComponentActivity() {
                                 )
                             )
 
-                            // 2. Витрина (новинки, подборки, находки)
+                            // 2. YouTube
                             NavigationBarItem(
-                                selected = uiState.activeAppScreen == AppScreen.SHOWCASE,
-                                onClick = { viewModel.setAppScreen(AppScreen.SHOWCASE) },
+                                selected = uiState.activeAppScreen == AppScreen.YOUTUBE,
+                                onClick = { viewModel.setAppScreen(AppScreen.YOUTUBE) },
                                 icon = {
                                     Icon(
-                                        imageVector = Icons.Default.VideoLibrary,
-                                        contentDescription = "Витрина"
+                                        imageVector = Icons.Default.PlayCircle,
+                                        contentDescription = "YouTube"
                                     )
                                 },
-                                label = { Text("Витрина") },
+                                label = { Text("YouTube") },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = AccentYandex,
+                                    selectedIconColor = AccentRed,
                                     unselectedIconColor = TextSecondary,
-                                    selectedTextColor = AccentYandex,
+                                    selectedTextColor = AccentRed,
                                     unselectedTextColor = TextSecondary,
                                     indicatorColor = DarkSurfaceElevated
                                 )
@@ -150,21 +153,21 @@ class MainActivity : ComponentActivity() {
                                 )
                             )
 
-                            // 4. YouTube
+                            // 4. 4duk (Радио Чипльдук)
                             NavigationBarItem(
-                                selected = uiState.activeAppScreen == AppScreen.YOUTUBE,
-                                onClick = { viewModel.setAppScreen(AppScreen.YOUTUBE) },
+                                selected = uiState.activeAppScreen == AppScreen.CHIPLDOUK,
+                                onClick = { viewModel.setAppScreen(AppScreen.CHIPLDOUK) },
                                 icon = {
                                     Icon(
-                                        imageVector = Icons.Default.PlayCircle,
-                                        contentDescription = "YouTube"
+                                        imageVector = Icons.Default.Radio,
+                                        contentDescription = "4duk"
                                     )
                                 },
-                                label = { Text("YouTube") },
+                                label = { Text("4duk") },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = AccentRed,
+                                    selectedIconColor = AccentYandex,
                                     unselectedIconColor = TextSecondary,
-                                    selectedTextColor = AccentRed,
+                                    selectedTextColor = AccentYandex,
                                     unselectedTextColor = TextSecondary,
                                     indicatorColor = DarkSurfaceElevated
                                 )
@@ -182,12 +185,14 @@ class MainActivity : ComponentActivity() {
                                 CinemaScreen(
                                     viewModel = viewModel,
                                     onOpenSettings = { showSettings = true },
-                                    onOpenCollections = { viewModel.setAppScreen(AppScreen.COLLECTIONS) }
+                                    onOpenCollections = { viewModel.setAppScreen(AppScreen.COLLECTIONS) },
+                                    onOpenShowcase = { viewModel.setAppScreen(AppScreen.SHOWCASE) }
                                 )
                             }
                             AppScreen.SHOWCASE -> {
                                 ShowcaseScreen(
                                     viewModel = viewModel,
+                                    onBack = { viewModel.setAppScreen(AppScreen.CINEMA) },
                                     onOpenSettings = { showSettings = true },
                                     onOpenCollections = { viewModel.setAppScreen(AppScreen.COLLECTIONS) }
                                 )
@@ -203,6 +208,12 @@ class MainActivity : ComponentActivity() {
                                     viewModel = viewModel,
                                     onOpenSettings = { showSettings = true },
                                     onBackToRemote = { viewModel.openRemoteModal() }
+                                )
+                            }
+                            AppScreen.CHIPLDOUK -> {
+                                ChiplScreen(
+                                    viewModel = viewModel,
+                                    onOpenSettings = { showSettings = true }
                                 )
                             }
                         }

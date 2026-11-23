@@ -35,6 +35,7 @@ import ru.yandex.station.remote.data.TorrentRelease
 @Composable
 fun ShowcaseScreen(
     viewModel: RemoteViewModel,
+    onBack: () -> Unit = {},
     onOpenCollections: () -> Unit = {},
     onOpenSettings: () -> Unit = {}
 ) {
@@ -125,6 +126,15 @@ fun ShowcaseScreen(
         containerColor = OledBlack,
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowBack,
+                            contentDescription = "Назад в Кинозал",
+                            tint = TextPrimary
+                        )
+                    }
+                },
                 title = {
                     Column {
                         Text(

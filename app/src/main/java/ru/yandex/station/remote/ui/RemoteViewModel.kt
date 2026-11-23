@@ -8,6 +8,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import ru.yandex.station.remote.adb.AdbClient
 import ru.yandex.station.remote.adb.MediaPlaybackInfo
 import ru.yandex.station.remote.adb.StationMediaManager
@@ -32,7 +34,8 @@ enum class AppScreen {
     CINEMA,
     SHOWCASE,
     COLLECTIONS,
-    YOUTUBE
+    YOUTUBE,
+    CHIPLDOUK
 }
 
 enum class RemoteTab {
@@ -93,7 +96,11 @@ data class RemoteUiState(
     val currentMovieReviews: List<MovieReview> = emptyList(),
     val isLoadingReviews: Boolean = false,
     val voiceBeepEnabled: Boolean = true,
-    val voiceBeepStyle: Int = 3
+    val voiceBeepStyle: Int = 3,
+    // Раздел «4duk» (радио Чипльдук)
+    val isChiplPlaying: Boolean = false,
+    val chiplQuality: Int = 128,
+    val isChiplLoading: Boolean = false
 )
 
 class RemoteViewModel(application: Application) : AndroidViewModel(application) {
@@ -743,7 +750,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun launchYouTube() {
         vibrate(50)
         stopPlaybackMonitor()
-        executeCommand("am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity")
+        _uiState.value = _uiState.value.copy(isChiplPlaying = false)
+        executeCommand("am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity")
     }
 
     fun launchAlice() {
@@ -752,15 +760,92 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value = _uiState.value.copy(
             activeMoviePlaying = null,
             isPlaying = false,
+            isChiplPlaying = false,
             lastMessage = "Остановлено: экран Алисы включен"
         )
         viewModelScope.launch {
-            val cmd = "am force-stop org.videolan.vlc; am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; input keyevent 86; input keyevent 3; (su 0 /system/bin/sh -c 'echo 3 > /proc/sys/vm/drop_caches') >/dev/null 2>&1 & am start -a android.intent.action.MAIN -c android.intent.category.HOME"
+            val cmd = "am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; input keyevent 86; input keyevent 3; (su 0 /system/bin/sh -c 'echo 3 > /proc/sys/vm/drop_caches') >/dev/null 2>&1 & am start -a android.intent.action.MAIN -c android.intent.category.HOME"
             val result = adbClient.execute(cmd)
             if (result.isSuccess) {
                 _uiState.value = _uiState.value.copy(connectionStatus = StationConnectionStatus.CONNECTED)
             }
         }
+    }
+
+    // ==========================================
+    // ЛОГИКА РАЗДЕЛА «4DUK» (РАДИО ЧИПЛЬДУК)
+    // ==========================================
+
+    fun setChiplQuality(quality: Int) {
+        if (_uiState.value.chiplQuality == quality) return
+        _uiState.value = _uiState.value.copy(chiplQuality = quality)
+        if (_uiState.value.isChiplPlaying) {
+            launchChipl(quality)
+        }
+    }
+
+    fun launchChipl(quality: Int = _uiState.value.chiplQuality) {
+        vibrate(50)
+        stopPlaybackMonitor()
+        _uiState.value = _uiState.value.copy(
+            activeMoviePlaying = null,
+            isPlaying = false,
+            isChiplLoading = true,
+            isChiplPlaying = true,
+            chiplQuality = quality,
+            lastMessage = "Запуск радио Чипльдук ($quality кбит/с)..."
+        )
+        viewModelScope.launch {
+            try {
+                StationMediaManager.ensureChiplDeployed(getApplication(), adbClient)
+                val streamUrl = if (quality == 256) "http://radio.4duk.ru/4duk256.mp3" else "http://radio.4duk.ru/4duk128.mp3"
+                StationMediaManager.showTvChipl(adbClient, streamUrl)
+                _uiState.value = _uiState.value.copy(
+                    isChiplLoading = false,
+                    isChiplPlaying = true,
+                    connectionStatus = StationConnectionStatus.CONNECTED,
+                    lastMessage = "Эфир Чипльдук ($quality кбит/с) включен"
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isChiplLoading = false,
+                    lastMessage = "Ошибка запуска радио: ${e.message}"
+                )
+            }
+        }
+    }
+
+    fun pauseChipl() {
+        vibrate(40)
+        _uiState.value = _uiState.value.copy(
+            isChiplPlaying = false,
+            lastMessage = "Радио Чипльдук приостановлено"
+        )
+        viewModelScope.launch {
+            StationMediaManager.pauseChipl(adbClient)
+        }
+    }
+
+    fun resumeChipl() {
+        vibrate(40)
+        _uiState.value = _uiState.value.copy(
+            isChiplPlaying = true,
+            lastMessage = "Воспроизведение радио возобновлено"
+        )
+        viewModelScope.launch {
+            val quality = _uiState.value.chiplQuality
+            val streamUrl = if (quality == 256) "http://radio.4duk.ru/4duk256.mp3" else "http://radio.4duk.ru/4duk128.mp3"
+            StationMediaManager.resumeChipl(adbClient, streamUrl)
+        }
+    }
+
+    fun stopChipl() {
+        vibrate(50)
+        _uiState.value = _uiState.value.copy(
+            isChiplPlaying = false,
+            lastMessage = "Радио выключено, экран Алисы"
+        )
+        launchAlice()
     }
 
     // ==========================================
@@ -786,7 +871,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val textWithoutUrl = text.replace(extractedUrl, "").trim().trim('-', ':', '|', '—')
             val initialTitle = textWithoutUrl.takeIf { it.length >= 2 }
                 ?: fallbackYouTubeTitle(extractedUrl)
-            cmd = "am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -a android.intent.action.VIEW -d \"$extractedUrl\" -p org.smarttube.stable"
+            cmd = "am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -a android.intent.action.VIEW -d \"$extractedUrl\" -p org.smarttube.stable"
             historyItem = YouTubeItem(
                 id = "yt_" + System.currentTimeMillis(),
                 title = initialTitle,
@@ -795,7 +880,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             )
         } else {
             val escaped = text.replace("\"", "\\\"")
-            cmd = "am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -a android.intent.action.SEARCH -q \"$escaped\" -p org.smarttube.stable"
+            cmd = "am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -a android.intent.action.SEARCH -q \"$escaped\" -p org.smarttube.stable"
             historyItem = YouTubeItem(
                 id = "yt_" + System.currentTimeMillis(),
                 title = text,
@@ -813,6 +898,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     youtubeUrlInput = "",
                     youtubeHistory = youtubeHistoryRepo.getHistory(),
                     isPlaying = true,
+                    isChiplPlaying = false,
                     lastMessage = if (isUrl) "Видео отправлено на телевизор" else "Поиск «$text» запущен на ТВ"
                 )
                 onComplete?.invoke(true)
@@ -1169,6 +1255,20 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     // Единый умный пайплайн: ожидание списка файлов -> выбор серии (если их несколько) -> реальная буферизация -> запуск плеера
     private suspend fun prepareAndPlayTorrent(torrentHash: String, movie: MovieItem) {
+        // Мгновенная остановка старого фильма, очистка памяти/диска и показ прелоадера на ТВ
+        val previousHash = activeSeriesHash
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                adbClient.execute("input keyevent 127; input keyevent 86") // MEDIA_PAUSE & MEDIA_STOP
+                StationMediaManager.ensurePreloadDeployed(getApplication(), adbClient)
+                StationMediaManager.showTvPreload(adbClient, movie.title)
+                if (!previousHash.isNullOrBlank() && previousHash != torrentHash) {
+                    torrServerClient.deleteTorrent(previousHash)
+                }
+                adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+            } catch (_: Exception) {}
+        }
+
         _uiState.value = _uiState.value.copy(
             isCinemaLoading = true,
             cinemaStatusMessage = "Ожидание ответа от пиров и списка файлов...",
@@ -1179,6 +1279,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         addLog("waitForVideoFiles($torrentHash): найдено ${videoFiles.size} файлов")
 
         if (videoFiles.isEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                StationMediaManager.hideTvPreload(adbClient)
+            }
             val errMsg = "Не удалось найти раздачу (нет пиров)"
             _uiState.value = _uiState.value.copy(
                 isCinemaLoading = false,
@@ -1234,6 +1337,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissEpisodeSelection() {
+        viewModelScope.launch(Dispatchers.IO) {
+            StationMediaManager.hideTvPreload(adbClient)
+        }
         _uiState.value = _uiState.value.copy(
             pendingEpisodeSelection = null,
             isCinemaLoading = false,
@@ -1251,6 +1357,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissPeerRetry() {
+        viewModelScope.launch(Dispatchers.IO) {
+            StationMediaManager.hideTvPreload(adbClient)
+        }
         _uiState.value = _uiState.value.copy(
             pendingPeerRetry = null,
             isCinemaLoading = false,
@@ -1464,6 +1573,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun cancelBuffering() {
         vibrate(25)
         bufferingJob?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            StationMediaManager.hideTvPreload(adbClient)
+        }
         _uiState.value = _uiState.value.copy(
             bufferingStatus = BufferingStatus(),
             isCinemaLoading = false,
@@ -1552,6 +1664,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun launchVlcPlayerDirect(torrentHash: String, file: TorrentVideoFile, movie: MovieItem) {
         _uiState.value = _uiState.value.copy(
             bufferingStatus = BufferingStatus(),
+            isChiplPlaying = false,
             cinemaStatusMessage = "Запуск «${file.name}» на телевизоре..."
         )
 
@@ -1562,7 +1675,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
         // Запуск VLC плеера напрямую: для аудио передаем audio/*, для видео video/*
         val mimeType = if (file.isAudio) "audio/*" else "video/*"
-        val adbCmd = "am force-stop org.smarttube.stable; am force-stop org.videolan.vlc; " +
+        val adbCmd = "am force-stop com.android.htmlviewer; am force-stop org.smarttube.stable; am force-stop org.videolan.vlc; " +
             "(svc power stayon true; settings put secure screensaver_enabled 0; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; input keyevent 224) >/dev/null 2>&1 & " +
             "am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"$mimeType\" $posExtra$cacheExtra"
         var adbResult = adbClient.execute(adbCmd)
@@ -1577,6 +1690,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             activePositionSec = savedPosSec
             isPlaybackPaused = false
             historyRepo.savePlaybackProgress(torrentHash, file.id, file.name, savedPosSec)
+
+            // Скрываем экран ожидания после того, как VLC развернулся поверх него
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    delay(1600)
+                    StationMediaManager.hideTvPreload(adbClient)
+                } catch (_: Exception) {}
+            }
 
             // Сохраняем маркер активной серии на Станцию для голосового демона
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1616,6 +1737,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             )
             startPlaybackMonitor(torrentHash, file, movie)
         } else {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                StationMediaManager.hideTvPreload(adbClient)
+            }
             val adbErr = adbResult.exceptionOrNull()?.message ?: "неизвестно"
             addLog("ADB launch FAIL: $adbErr")
             val errMsg = "Ошибка запуска плеера: $adbErr"

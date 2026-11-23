@@ -36,7 +36,8 @@ import ru.yandex.station.remote.data.MovieItem
 fun CinemaScreen(
     viewModel: RemoteViewModel,
     onOpenSettings: () -> Unit = {},
-    onOpenCollections: () -> Unit = {}
+    onOpenCollections: () -> Unit = {},
+    onOpenShowcase: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -181,6 +182,29 @@ fun CinemaScreen(
                                 tint = TextSecondary
                             )
                         }
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenShowcase,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = DarkSurfaceElevated,
+                            contentColor = TextPrimary
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = AccentYandex
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Витрина",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     FilledTonalButton(
                         onClick = onOpenCollections,

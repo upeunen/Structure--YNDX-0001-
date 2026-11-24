@@ -213,6 +213,22 @@ object StationMediaManager {
             quotesHtml.append("  <div class=\"floating-quote q$qIdx\">${phrases[i]}</div>\n")
         }
 
+        // Палитра оттенков окантовки центрального диска
+        val discBorders = listOf("#FFCC00", "#34D399", "#818CF8", "#F472B6", "#38BDF8", "#FBBF24", "#E2E8F0")
+        val activeBorderColor = discBorders[rand.nextInt(discBorders.size)]
+        val pulseSec = 5.5 + rand.nextDouble() * 4.5
+        val spinSec = 18.0 + rand.nextDouble() * 18.0
+        val spinDir = if (rand.nextBoolean()) "360deg" else "-360deg"
+
+        // Палитра оттенков японских хокку
+        val haikuColors = listOf("#FFD54F", "#FDE68A", "#E2E8F0", "#A7F3D0", "#BAE6FD", "#FED7AA")
+        val activeHaikuColor = haikuColors[rand.nextInt(haikuColors.size)]
+
+        // Редкий сюрреалистичный гость Чипльдука (раз в 3 минуты)
+        val rareGuests = listOf("🛸", "(づ￣ ³￣)づ", "🫖", "🪐", "🦕", "(ツ)_/¯")
+        val activeRareGuest = rareGuests[rand.nextInt(rareGuests.size)]
+        val guestTop = 20 + rand.nextInt(55)
+
         // Богатая библиотека японских каомодзи и ретро-символов
         val glyphsPool = listOf(
             "ʕ•ᴥ•ʔ", "(⊙_☉)", "(¬‿¬)", "( ﾟヮﾟ)", "(ಠ_ಠ)", "(づ｡◕‿‿◕｡)づ",
@@ -232,22 +248,23 @@ object StationMediaManager {
         val glyphsJson = glyphsPool.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
         val colorsJson = pastelColors.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
 
-        // Генерация синхронизированных траекторий столкновений и смены стадий (сущностей) для 4 фигурок
+        // Генерация синхронизированных случайных траекторий столкновений
         val cssFiguresHtml = StringBuilder()
         val cssKeyframes = StringBuilder()
-        val cycleDuration = 38 + rand.nextInt(6) // 38-43 секунды на полный красивый цикл
+        val sparksHtml = StringBuilder()
+        val cycleDuration = 36 + rand.nextInt(10) // 36 - 46 сек
 
-        // Таблица координат (в vw и vh) для 4 фигурок на 9 контрольных точках времени (0..8)
-        // Каждая точка соответствует столкновению пары фигурок или отскоку от стены
-        val rx = (rand.nextDouble() * 3.0 - 1.5)
-        val ry = (rand.nextDouble() * 3.0 - 1.5)
+        // Случайные отклонения для уникальности геометрии каждого запуска
+        val rx = (rand.nextDouble() * 4.0 - 2.0)
+        val ry = (rand.nextDouble() * 4.0 - 2.0)
 
+        // 9 контрольных точек (0..8). В точках 1, 2, 3, 4, 5, 6, 7 происходят соприкосновения
         val waypoints = listOf(
-            // 0: Старт из угловых квадрантов
+            // 0: Старт из 4 квадрантов
             listOf(Pair(12.0 + rx, 15.0 + ry), Pair(82.0 + rx, 15.0 + ry), Pair(82.0 + rx, 78.0 + ry), Pair(12.0 + rx, 78.0 + ry)),
-            // 1 (12.5%): СТОЛКНОВЕНИЕ Ф1 и Ф2 (верх по центру, дистанция 6vw)
+            // 1 (12.5%): СТОЛКНОВЕНИЕ Ф1 и Ф2 (вверху по центру, дистанция 6vw)
             listOf(Pair(46.0 + rx, 16.0 + ry), Pair(52.0 + rx, 16.0 + ry), Pair(92.0 + rx, 48.0 + ry), Pair(28.0 + rx, 88.0 + ry)),
-            // 2 (25.0%): СТОЛКНОВЕНИЕ Ф3 и Ф4 (низ по центру, дистанция 6vw)
+            // 2 (25.0%): СТОЛКНОВЕНИЕ Ф3 и Ф4 (внизу по центру, дистанция 6vw)
             listOf(Pair(6.0 + rx, 45.0 + ry), Pair(90.0 + rx, 12.0 + ry), Pair(53.0 + rx, 78.0 + ry), Pair(47.0 + rx, 78.0 + ry)),
             // 3 (37.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф4 внизу-слева, Ф2 с Ф3 вверху-справа)
             listOf(Pair(20.0 + rx, 72.0 + ry), Pair(74.0 + rx, 26.0 + ry), Pair(80.0 + rx, 30.0 + ry), Pair(26.0 + rx, 68.0 + ry)),
@@ -259,45 +276,58 @@ object StationMediaManager {
             listOf(Pair(8.0 + rx, 14.0 + ry), Pair(92.0 + rx, 70.0 + ry), Pair(72.0 + rx, 22.0 + ry), Pair(78.0 + rx, 22.0 + ry)),
             // 7 (87.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф4 вверху-слева, Ф2 с Ф3 внизу-справа)
             listOf(Pair(22.0 + rx, 26.0 + ry), Pair(78.0 + rx, 70.0 + ry), Pair(72.0 + rx, 74.0 + ry), Pair(28.0 + rx, 28.0 + ry)),
-            // 8 (100%): Завершение цикла, бесшовный возврат в старт
+            // 8 (100%): Бесшовный возврат в исходное положение 0
             listOf(Pair(12.0 + rx, 15.0 + ry), Pair(82.0 + rx, 15.0 + ry), Pair(82.0 + rx, 78.0 + ry), Pair(12.0 + rx, 78.0 + ry))
         )
 
-        // Генерация CSS-анимаций видимости стадий (смена каомодзи при каждом ударе)
-        for (st in 1..8) {
-            val startPct = (st - 1) * 12.5
-            val endPct = st * 12.5
-            val flashPct = startPct + 1.2
-            val closePct = endPct - 0.4
+        // Координаты вспышек «эхо удара» в моменты столкновений
+        val sparkPoints = listOf(
+            Pair(49.0 + rx, 16.0 + ry), // Шаг 1 (12.5%)
+            Pair(50.0 + rx, 78.0 + ry), // Шаг 2 (25.0%)
+            Pair(23.0 + rx, 70.0 + ry), // Шаг 3a (37.5%)
+            Pair(38.0 + rx, 48.0 + ry), // Шаг 4 (50.0%)
+            Pair(33.0 + rx, 33.0 + ry), // Шаг 5a (62.5%)
+            Pair(75.0 + rx, 22.0 + ry), // Шаг 6 (75.0%)
+            Pair(25.0 + rx, 27.0 + ry)  // Шаг 7a (87.5%)
+        )
 
-            if (st == 1) {
-                cssKeyframes.append("""
-  @keyframes stage_anim_1 {
-    0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
-    ${String.format(java.util.Locale.US, "%.1f", closePct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
-    ${String.format(java.util.Locale.US, "%.1f", endPct)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+        // Генерация стилей вспышек эхо-удара
+        for (i in sparkPoints.indices) {
+            val stepNum = i + 1
+            val sparkPct = stepNum * 12.5
+            val spPt = sparkPoints[i]
+            cssKeyframes.append("""
+  @keyframes spark_anim_$stepNum {
+    0%, ${String.format(java.util.Locale.US, "%.1f", sparkPct - 0.2)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+    ${String.format(java.util.Locale.US, "%.1f", sparkPct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.6); }
+    ${String.format(java.util.Locale.US, "%.1f", sparkPct + 1.2)}% { opacity: 0; transform: translate(-50%, -50%) scale(2.4); }
     100% { opacity: 0; }
   }
-""")
-            } else {
-                cssKeyframes.append("""
-  @keyframes stage_anim_$st {
-    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
-    ${String.format(java.util.Locale.US, "%.1f", startPct - 0.1)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
-    ${String.format(java.util.Locale.US, "%.1f", startPct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.28); }
-    ${String.format(java.util.Locale.US, "%.1f", flashPct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
-    ${String.format(java.util.Locale.US, "%.1f", closePct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
-    ${String.format(java.util.Locale.US, "%.1f", endPct)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
-    100% { opacity: 0; }
+  .spark-idx-$stepNum {
+    top: ${String.format(java.util.Locale.US, "%.1f", spPt.second)}vh;
+    left: ${String.format(java.util.Locale.US, "%.1f", spPt.first)}vw;
+    animation: spark_anim_$stepNum ${cycleDuration}s infinite;
   }
 """)
-            }
+            sparksHtml.append("    <div class=\"spark-burst spark-idx-$stepNum\">✦</div>\n")
         }
 
-        // Формирование 4 фигурок с их траекториями и стадиями трансформаций
+        // ПРАВИЛО: в каждой точке столкновения мутирует СТРОГО ОДИН из участников
+        // Определяем для каждого шага (1..7), какая именно фигурка мутирует
+        val victimsAtStep = mutableMapOf<Int, Int>()
+        victimsAtStep[1] = if (rand.nextBoolean()) 0 else 1 // Столкновение Ф1 и Ф2
+        victimsAtStep[2] = if (rand.nextBoolean()) 2 else 3 // Столкновение Ф3 и Ф4
+        victimsAtStep[3] = if (rand.nextBoolean()) 0 else 3 // Столкновение Ф1 и Ф4
+        victimsAtStep[4] = if (rand.nextBoolean()) 0 else 1 // Столкновение Ф1 и Ф2
+        victimsAtStep[5] = if (rand.nextBoolean()) 1 else 3 // Столкновение Ф2 и Ф4
+        victimsAtStep[6] = if (rand.nextBoolean()) 2 else 3 // Столкновение Ф3 и Ф4
+        victimsAtStep[7] = if (rand.nextBoolean()) 1 else 2 // Столкновение Ф2 и Ф3
+
+        // Формирование 4 фигурок с их случайными траекториями и состояниями мутации
         for (fIdx in 0..3) {
             val figNum = fIdx + 1
             val rotSign = if (fIdx % 2 == 0) 1 else -1
+            val figOpacity = 0.72 + rand.nextDouble() * 0.28 // Случайная плотность/прозрачность фигурки
             val kfFly = StringBuilder()
 
             for (step in 0..8) {
@@ -312,28 +342,66 @@ object StationMediaManager {
 $kfFly  }
   .fig-box-$figNum {
     animation: fly_anim_$figNum ${cycleDuration}s ease-in-out infinite;
+    opacity: ${String.format(java.util.Locale.US, "%.2f", figOpacity)};
   }
 """)
 
-            // Генерируем 8 стадий (каомодзи + цвет + размер) для этой фигурки
+            // Вычисляем моменты мутации строго для этой фигурки
+            // Фигурка стартует на стадии 0, и при каждом шаге, где она была выбрана жертвой, переходит на новую стадию
+            val mutationSteps = (1..7).filter { victimsAtStep[it] == fIdx }
             val stagesHtml = StringBuilder()
+
+            // Набор временных интервалов для стадий
+            val stageIntervals = mutableListOf<Pair<Double, Double>>()
+            var lastPct = 0.0
+            for (mStep in mutationSteps) {
+                val mPct = mStep * 12.5
+                stageIntervals.add(Pair(lastPct, mPct))
+                lastPct = mPct
+            }
+            stageIntervals.add(Pair(lastPct, 100.0))
+
             val shuffledGlyphs = glyphsPool.shuffled(rand)
             val shuffledColors = pastelColors.shuffled(rand)
 
-            for (st in 1..8) {
-                val glyph = shuffledGlyphs[st % shuffledGlyphs.size]
-                val color = shuffledColors[st % shuffledColors.size]
+            for (sIdx in stageIntervals.indices) {
+                val sNum = sIdx + 1
+                val (stStart, stEnd) = stageIntervals[sIdx]
+                val glyph = shuffledGlyphs[sIdx % shuffledGlyphs.size]
+                val color = shuffledColors[sIdx % shuffledColors.size]
                 val size = 44 + rand.nextInt(28) // 44 - 72 px
-                val tilt = rand.nextInt(20) - 10
+
+                val animName = "stage_anim_${figNum}_$sNum"
+                if (stStart == 0.0) {
+                    cssKeyframes.append("""
+  @keyframes $animName {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", stEnd - 0.4)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", stEnd)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+""")
+                } else {
+                    cssKeyframes.append("""
+  @keyframes $animName {
+    0%, ${String.format(java.util.Locale.US, "%.1f", stStart - 0.1)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    ${String.format(java.util.Locale.US, "%.1f", stStart)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.28); }
+    ${String.format(java.util.Locale.US, "%.1f", stStart + 1.2)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", stEnd - 0.4)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", stEnd)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+""")
+                }
 
                 cssKeyframes.append("""
-  .fig-box-$figNum .stage-$st {
-    animation: stage_anim_$st ${cycleDuration}s infinite;
+  .fig-box-$figNum .stage-$sNum {
+    animation: $animName ${cycleDuration}s infinite;
     font-size: ${size}px;
     color: $color;
   }
 """)
-                stagesHtml.append("      <div class=\"glyph-stage stage-$st\">$glyph</div>\n")
+                stagesHtml.append("      <div class=\"glyph-stage stage-$sNum\">$glyph</div>\n")
             }
 
             cssFiguresHtml.append("""    <div class="css-fig-box fig-box-$figNum">
@@ -407,9 +475,44 @@ $stagesHtml    </div>
     pointer-events: none;
   }
 
+  /* Вспышки «эхо удара» в точках соприкосновения */
+  .spark-burst {
+    position: absolute;
+    font-size: 26px;
+    color: #FFF9C4;
+    text-shadow: 0 0 16px rgba(255, 215, 0, 0.9);
+    pointer-events: none;
+    z-index: 15;
+    opacity: 0;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  /* Редкий сюрреалистичный гость Чипльдука (раз в 3 минуты) */
+  .rare-guest {
+    position: absolute;
+    top: ${guestTop}vh;
+    left: -140px;
+    font-size: 68px;
+    color: #E0E7FF;
+    opacity: 0.38;
+    pointer-events: none;
+    z-index: 5;
+    line-height: 1;
+    animation: guestCruise 180s linear infinite;
+  }
+
+  @keyframes guestCruise {
+    0% { transform: translateX(0vw) translateY(0vh) rotate(0deg); opacity: 0; }
+    1.0% { opacity: 0.40; }
+    14.0% { transform: translateX(115vw) translateY(6vh) rotate(15deg); opacity: 0.40; }
+    15.0% { opacity: 0; }
+    100% { opacity: 0; }
+  }
+
 $cssKeyframes
 
-  /* Центральный минималистичный круг без теней */
+  /* Центральный минималистичный круг со случайной окантовкой */
   .center-stage {
     position: absolute;
     top: 45%;
@@ -424,11 +527,12 @@ $cssKeyframes
     height: 140px;
     border-radius: 50%;
     background: #000000;
-    border: 2px solid #FFCC00;
+    border: 2px solid $activeBorderColor;
+    box-shadow: 0 0 16px ${activeBorderColor}44;
     display: flex;
     align-items: center;
     justify-content: center;
-    animation: breathPulse 7s ease-in-out infinite alternate;
+    animation: breathPulse ${String.format(java.util.Locale.US, "%.1f", pulseSec)}s ease-in-out infinite alternate;
   }
 
   @keyframes breathPulse {
@@ -440,12 +544,12 @@ $cssKeyframes
     width: 64px;
     height: 64px;
     image-rendering: pixelated;
-    animation: slowSpin 24s linear infinite;
+    animation: slowSpin ${String.format(java.util.Locale.US, "%.1f", spinSec)}s linear infinite;
   }
 
   @keyframes slowSpin {
     from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+    to { transform: rotate($spinDir); }
   }
 
   /* Парящие японские хокку без рамок прямо на черном фоне OLED */
@@ -455,7 +559,7 @@ $cssKeyframes
     font-size: 21px;
     font-weight: 400;
     line-height: 1.6;
-    color: #FFD54F;
+    color: $activeHaikuColor;
     font-style: italic;
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98);
     opacity: 0;
@@ -480,9 +584,13 @@ $quoteStyles
   <!-- Холст для честной динамической физики столкновений и мутаций (при активном JS) -->
   <canvas id="c"></canvas>
 
-  <!-- Аппаратный CSS-слой 4 фигурок на случай отключенного JS в WebView -->
+  <!-- Аппаратный CSS-слой 4 фигурок и вспышек столкновений -->
   <div id="css-layer">
-$cssFiguresHtml  </div>
+$cssFiguresHtml
+$sparksHtml  </div>
+
+  <!-- Редкий проплывающий гость Чипльдука (раз в 3 минуты на заднем плане) -->
+  <div class="rare-guest">$activeRareGuest</div>
 
   <!-- Центральный круг с официальным фавиконом Чипльдука (поверх фигурок) -->
   <div class="center-stage">
@@ -722,7 +830,7 @@ $quotesHtml
 
     suspend fun pauseChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("rm -f /data/local/tmp/current_radio_active; input keyevent 127; input keyevent 86; am force-stop org.videolan.vlc")
+            adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; input keyevent 127; input keyevent 86; am force-stop org.videolan.vlc")
         } catch (_: Exception) {}
     }
 
@@ -735,7 +843,7 @@ $quotesHtml
 
     suspend fun hideTvChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("rm -f /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; input keyevent 86; am start -n ru.yandex.quasar.app/.MainActivity")
+            adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; input keyevent 86; am start -a android.intent.action.MAIN -c android.intent.category.HOME; input keyevent 3")
         } catch (_: Exception) {}
     }
 

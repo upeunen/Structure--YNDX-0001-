@@ -229,13 +229,30 @@ object StationMediaManager {
         val activeRareGuest = rareGuests[rand.nextInt(rareGuests.size)]
         val guestTop = 20 + rand.nextInt(55)
 
-        // Богатая библиотека японских каомодзи и ретро-символов
+        // Богатый алфавит из более чем 160 символов, знаков и каомодзи
         val glyphsPool = listOf(
+            // Каомодзи (японские эмоции и персонажи)
             "ʕ•ᴥ•ʔ", "(⊙_☉)", "(¬‿¬)", "( ﾟヮﾟ)", "(ಠ_ಠ)", "(づ｡◕‿‿◕｡)づ",
             "(o˘◡˘o)", "(°o°)", "(ツ)", "(^_−)☆", "(•‿•)", "(¬_¬)",
             "(⊙︿⊙)", "(o_O)", "(╯°□°)╯", "(◕‿◕)", "(ง •_•)ง", "(・_・)",
-            "(｡♥‿♥｡)", "( ´ ▽ ` )", "(^Д^)", "(ʘ‿ʘ)",
-            "✦", "◈", "♨", "✿", "☼", "☾", "☯", "☘", "☄", "♫", "⚗", "⯎", "⚓", "⚡", "❖", "❂", "✺", "✧", "☁", "☂"
+            "(｡♥‿♥｡)", "( ´ ▽ ` )", "(^Д^)", "(ʘ‿ʘ)", "(눈_눈)", "(ʘ言ʘ)",
+            "(;´Д`)", "(っ˘ω˘ς)", "(★ω★)", "(´• ω •`)", "( ˘⌣˘)",
+            // Астрономия, космос и звезды
+            "☼", "☾", "☽", "★", "☆", "✦", "✧", "☄", "🪐", "⯎", "✺", "❂",
+            "✬", "✫", "✪", "✩", "✴", "✵", "✶", "🌌",
+            // Сакральная геометрия и пиктограммы
+            "◈", "◆", "◇", "❖", "▲", "▼", "◀", "▶", "◎", "◍", "●", "○",
+            "◐", "◑", "◒", "◓", "⬡", "⬢", "֎", "۞", "⯐", "⯑", "⯒", "⯓",
+            // Алхимия, стихии и природа
+            "♨", "⚡", "☁", "☂", "❄", "☯", "⚗", "⚛", "☘", "✿", "❀", "❁",
+            "❃", "⚓", "⚜", "♾", "⚕", "⚖", "⚘", "⸙",
+            // Музыка, игра и Чипльдук
+            "♫", "♪", "♬", "♭", "♮", "♯", "𝄞", "𝄢", "🛸", "🫖", "🦆",
+            "♠", "♣", "♥", "♦", "♤", "♧", "♡", "♢", "♔", "♕", "♖", "♗", "♘", "♙",
+            // Древние руны
+            "ᚠ", "ᚢ", "ᚦ", "ᚨ", "ᚱ", "ᚲ", "ᚷ", "ᚹ", "ᚺ", "ᚾ", "ᛁ", "ᛃ", "ᛇ", "ᛈ", "ᛉ", "ᛊ", "ᛏ", "ᛒ", "ᛖ", "ᛗ", "ᛚ", "ᛜ", "ᛞ", "ᛟ",
+            // Знаки зодиака
+            "♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓"
         )
 
         // Мягкая ненавязчивая пастельная палитра для медитативного OLED-экрана
@@ -245,138 +262,234 @@ object StationMediaManager {
             "#CBD5E1", "#99F6E4"
         )
 
-        val glyphsJson = glyphsPool.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
+        val glyphsJson = glyphsPool.take(40).joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
         val colorsJson = pastelColors.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
 
-        // Генерация синхронизированных случайных траекторий столкновений
+        // -------------------------------------------------------------------------
+        // ВАРИАНТ А: «Генеративная физика упругих столкновений (2D Elastic Collisions)»
+        // 4 частицы непрерывно летают, рикошетят от стен (без смены символа),
+        // при соударении друг с другом — отскакивают, и жребием мутирует СТРОГО ОДНА!
+        // -------------------------------------------------------------------------
+        val totalSec = 45.0
+        val dt = 0.25
+        val stepsCount = (totalSec / dt).toInt()
+
+        val radVw = 4.2 // радиус столкновения в vw
+        val minX = 6.0 + radVw
+        val maxX = 94.0 - radVw
+        val minY = 8.0 + radVw
+        val maxY = 90.0 - radVw
+        val ratioY = 1.777 // поправка 16:9 для равной скорости в пикселях
+
+        // Классы состояния физических частиц
+        class SimBody(
+            val id: Int,
+            var x: Double,
+            var y: Double,
+            var vx: Double,
+            var vy: Double,
+            var rot: Double,
+            val vRot: Double
+        )
+
+        class MutationEvt(val timeSec: Double, val glyph: String, val color: String, val size: Int)
+        class SparkEvt(val timeSec: Double, val x: Double, val y: Double)
+
+        val bodies = mutableListOf<SimBody>()
+        val startPositions = listOf(
+            Pair(16.0 + rand.nextDouble() * 10.0, 18.0 + rand.nextDouble() * 10.0),
+            Pair(74.0 + rand.nextDouble() * 10.0, 18.0 + rand.nextDouble() * 10.0),
+            Pair(74.0 + rand.nextDouble() * 10.0, 72.0 + rand.nextDouble() * 10.0),
+            Pair(16.0 + rand.nextDouble() * 10.0, 72.0 + rand.nextDouble() * 10.0)
+        )
+
+        for (i in 0..3) {
+            val ang = rand.nextDouble() * Math.PI * 2
+            val spd = 2.4 + rand.nextDouble() * 1.6
+            val rotSpd = (18.0 + rand.nextDouble() * 25.0) * (if (rand.nextBoolean()) 1 else -1)
+            bodies.add(
+                SimBody(
+                    id = i,
+                    x = startPositions[i].first,
+                    y = startPositions[i].second,
+                    vx = Math.cos(ang) * spd,
+                    vy = (Math.sin(ang) * spd) / ratioY,
+                    rot = rand.nextDouble() * 360.0,
+                    vRot = rotSpd
+                )
+            )
+        }
+
+        val initialStates = bodies.map { Triple(it.x, it.y, it.rot) }
+        val trajectory = List(4) { mutableListOf<Triple<Double, Double, Double>>() } // x, y, rot на каждом шаге
+        val bodyMutations = List(4) { mutableListOf<MutationEvt>() }
+        val sparkEvents = mutableListOf<SparkEvt>()
+        val lastPairCollision = Array(4) { DoubleArray(4) { -10.0 } }
+
+        // Главный физический цикл симуляции
+        for (step in 0..stepsCount) {
+            val t = step * dt
+
+            // 1. Продвижение тел
+            for (b in bodies) {
+                b.x += b.vx * dt
+                b.y += b.vy * dt
+                b.rot += b.vRot * dt
+
+                // Рикошет от 4 краев экрана (символ НЕ МЕНЯЕТСЯ!)
+                if (b.x < minX) { b.x = minX; b.vx = Math.abs(b.vx); }
+                else if (b.x > maxX) { b.x = maxX; b.vx = -Math.abs(b.vx); }
+                if (b.y < minY) { b.y = minY; b.vy = Math.abs(b.vy); }
+                else if (b.y > maxY) { b.y = maxY; b.vy = -Math.abs(b.vy); }
+            }
+
+            // 2. Проверка упругих столкновений между частицами (все 6 пар)
+            for (i in 0..2) {
+                for (j in (i + 1)..3) {
+                    val b1 = bodies[i]
+                    val b2 = bodies[j]
+                    val dx = b2.x - b1.x
+                    val dy = (b2.y - b1.y) * ratioY
+                    val dist = Math.sqrt(dx * dx + dy * dy)
+                    val minDist = radVw * 2.0 // соприкосновение
+
+                    if (dist < minDist && (t - lastPairCollision[i][j]) > 1.3) {
+                        lastPairCollision[i][j] = t
+                        lastPairCollision[j][i] = t
+
+                        // Раздвигаем частицы (overlap resolution)
+                        val overlap = (minDist - dist) + 0.1
+                        val nx = dx / (if (dist > 0.001) dist else 1.0)
+                        val ny = dy / (if (dist > 0.001) dist else 1.0)
+
+                        b1.x -= nx * overlap * 0.5
+                        b1.y -= (ny / ratioY) * overlap * 0.5
+                        b2.x += nx * overlap * 0.5
+                        b2.y += (ny / ratioY) * overlap * 0.5
+
+                        // 2D Elastic Collision formula (обмен импульсами)
+                        val kx = b2.vx - b1.vx
+                        val ky = (b2.vy - b1.vy) * ratioY
+                        val p = (nx * kx + ny * ky) // проекция импульса
+
+                        if (p < 0) { // сближаются
+                            b1.vx += p * nx
+                            b1.vy += (p * ny) / ratioY
+                            b2.vx -= p * nx
+                            b2.vy -= (p * ny) / ratioY
+                        }
+
+                        // ПРАВИЛО: МУТИРУЕТ СТРОГО ОДИН ИЗ ДВУХ УЧАСТНИКОВ!
+                        val victim = if (rand.nextBoolean()) i else j
+                        val newG = glyphsPool[rand.nextInt(glyphsPool.size)]
+                        val newC = pastelColors[rand.nextInt(pastelColors.size)]
+                        val newS = 44 + rand.nextInt(28)
+                        bodyMutations[victim].add(MutationEvt(t, newG, newC, newS))
+
+                        // Искра соударения
+                        sparkEvents.add(SparkEvt(t, (b1.x + b2.x) / 2.0, (b1.y + b2.y) / 2.0))
+                    }
+                }
+            }
+
+            // 3. Бесшовная интерполяция к начальным координатам в последние 3 секунды
+            if (t >= 42.0) {
+                val lambda = (t - 42.0) / 3.0
+                for (i in 0..3) {
+                    val b = bodies[i]
+                    val (initX, initY, _) = initialStates[i]
+                    b.x = (1.0 - lambda) * b.x + lambda * initX
+                    b.y = (1.0 - lambda) * b.y + lambda * initY
+                }
+            }
+
+            for (i in 0..3) {
+                trajectory[i].add(Triple(bodies[i].x, bodies[i].y, bodies[i].rot))
+            }
+        }
+
+        // Трансляция симуляции в чистый аппаратный CSS
         val cssFiguresHtml = StringBuilder()
         val cssKeyframes = StringBuilder()
         val sparksHtml = StringBuilder()
-        val cycleDuration = 36 + rand.nextInt(10) // 36 - 46 сек
 
-        // Случайные отклонения для уникальности геометрии каждого запуска
-        val rx = (rand.nextDouble() * 4.0 - 2.0)
-        val ry = (rand.nextDouble() * 4.0 - 2.0)
-
-        // 9 контрольных точек (0..8). В точках 1, 2, 3, 4, 5, 6, 7 происходят соприкосновения
-        val waypoints = listOf(
-            // 0: Старт из 4 квадрантов
-            listOf(Pair(12.0 + rx, 15.0 + ry), Pair(82.0 + rx, 15.0 + ry), Pair(82.0 + rx, 78.0 + ry), Pair(12.0 + rx, 78.0 + ry)),
-            // 1 (12.5%): СТОЛКНОВЕНИЕ Ф1 и Ф2 (вверху по центру, дистанция 6vw)
-            listOf(Pair(46.0 + rx, 16.0 + ry), Pair(52.0 + rx, 16.0 + ry), Pair(92.0 + rx, 48.0 + ry), Pair(28.0 + rx, 88.0 + ry)),
-            // 2 (25.0%): СТОЛКНОВЕНИЕ Ф3 и Ф4 (внизу по центру, дистанция 6vw)
-            listOf(Pair(6.0 + rx, 45.0 + ry), Pair(90.0 + rx, 12.0 + ry), Pair(53.0 + rx, 78.0 + ry), Pair(47.0 + rx, 78.0 + ry)),
-            // 3 (37.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф4 внизу-слева, Ф2 с Ф3 вверху-справа)
-            listOf(Pair(20.0 + rx, 72.0 + ry), Pair(74.0 + rx, 26.0 + ry), Pair(80.0 + rx, 30.0 + ry), Pair(26.0 + rx, 68.0 + ry)),
-            // 4 (50.0%): СТОЛКНОВЕНИЕ Ф1 и Ф2 (центр-лево)
-            listOf(Pair(35.0 + rx, 48.0 + ry), Pair(41.0 + rx, 48.0 + ry), Pair(70.0 + rx, 88.0 + ry), Pair(8.0 + rx, 25.0 + ry)),
-            // 5 (62.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф3, Ф2 с Ф4)
-            listOf(Pair(30.0 + rx, 32.0 + ry), Pair(64.0 + rx, 64.0 + ry), Pair(36.0 + rx, 34.0 + ry), Pair(70.0 + rx, 66.0 + ry)),
-            // 6 (75.0%): СТОЛКНОВЕНИЕ Ф3 и Ф4 (справа вверху)
-            listOf(Pair(8.0 + rx, 14.0 + ry), Pair(92.0 + rx, 70.0 + ry), Pair(72.0 + rx, 22.0 + ry), Pair(78.0 + rx, 22.0 + ry)),
-            // 7 (87.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф4 вверху-слева, Ф2 с Ф3 внизу-справа)
-            listOf(Pair(22.0 + rx, 26.0 + ry), Pair(78.0 + rx, 70.0 + ry), Pair(72.0 + rx, 74.0 + ry), Pair(28.0 + rx, 28.0 + ry)),
-            // 8 (100%): Бесшовный возврат в исходное положение 0
-            listOf(Pair(12.0 + rx, 15.0 + ry), Pair(82.0 + rx, 15.0 + ry), Pair(82.0 + rx, 78.0 + ry), Pair(12.0 + rx, 78.0 + ry))
-        )
-
-        // Координаты вспышек «эхо удара» в моменты столкновений
-        val sparkPoints = listOf(
-            Pair(49.0 + rx, 16.0 + ry), // Шаг 1 (12.5%)
-            Pair(50.0 + rx, 78.0 + ry), // Шаг 2 (25.0%)
-            Pair(23.0 + rx, 70.0 + ry), // Шаг 3a (37.5%)
-            Pair(38.0 + rx, 48.0 + ry), // Шаг 4 (50.0%)
-            Pair(33.0 + rx, 33.0 + ry), // Шаг 5a (62.5%)
-            Pair(75.0 + rx, 22.0 + ry), // Шаг 6 (75.0%)
-            Pair(25.0 + rx, 27.0 + ry)  // Шаг 7a (87.5%)
-        )
-
-        // Генерация стилей вспышек эхо-удара
-        for (i in sparkPoints.indices) {
-            val stepNum = i + 1
-            val sparkPct = stepNum * 12.5
-            val spPt = sparkPoints[i]
+        // Генерация CSS-вспышек столкновений
+        for (idx in sparkEvents.indices) {
+            val sp = sparkEvents[idx]
+            val pct = (sp.timeSec / totalSec) * 100.0
             cssKeyframes.append("""
-  @keyframes spark_anim_$stepNum {
-    0%, ${String.format(java.util.Locale.US, "%.1f", sparkPct - 0.2)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
-    ${String.format(java.util.Locale.US, "%.1f", sparkPct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.6); }
-    ${String.format(java.util.Locale.US, "%.1f", sparkPct + 1.2)}% { opacity: 0; transform: translate(-50%, -50%) scale(2.4); }
+  @keyframes spark_dyn_$idx {
+    0%, ${String.format(java.util.Locale.US, "%.1f", pct - 0.2)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+    ${String.format(java.util.Locale.US, "%.1f", pct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.6); }
+    ${String.format(java.util.Locale.US, "%.1f", pct + 1.0)}% { opacity: 0; transform: translate(-50%, -50%) scale(2.3); }
     100% { opacity: 0; }
   }
-  .spark-idx-$stepNum {
-    top: ${String.format(java.util.Locale.US, "%.1f", spPt.second)}vh;
-    left: ${String.format(java.util.Locale.US, "%.1f", spPt.first)}vw;
-    animation: spark_anim_$stepNum ${cycleDuration}s infinite;
+  .spark-el-$idx {
+    top: ${String.format(java.util.Locale.US, "%.1f", sp.y)}vh;
+    left: ${String.format(java.util.Locale.US, "%.1f", sp.x)}vw;
+    animation: spark_dyn_$idx ${totalSec}s infinite;
   }
 """)
-            sparksHtml.append("    <div class=\"spark-burst spark-idx-$stepNum\">✦</div>\n")
+            sparksHtml.append("    <div class=\"spark-burst spark-el-$idx\">✦</div>\n")
         }
 
-        // ПРАВИЛО: в каждой точке столкновения мутирует СТРОГО ОДИН из участников
-        // Определяем для каждого шага (1..7), какая именно фигурка мутирует
-        val victimsAtStep = mutableMapOf<Int, Int>()
-        victimsAtStep[1] = if (rand.nextBoolean()) 0 else 1 // Столкновение Ф1 и Ф2
-        victimsAtStep[2] = if (rand.nextBoolean()) 2 else 3 // Столкновение Ф3 и Ф4
-        victimsAtStep[3] = if (rand.nextBoolean()) 0 else 3 // Столкновение Ф1 и Ф4
-        victimsAtStep[4] = if (rand.nextBoolean()) 0 else 1 // Столкновение Ф1 и Ф2
-        victimsAtStep[5] = if (rand.nextBoolean()) 1 else 3 // Столкновение Ф2 и Ф4
-        victimsAtStep[6] = if (rand.nextBoolean()) 2 else 3 // Столкновение Ф3 и Ф4
-        victimsAtStep[7] = if (rand.nextBoolean()) 1 else 2 // Столкновение Ф2 и Ф3
-
-        // Формирование 4 фигурок с их случайными траекториями и состояниями мутации
+        // Генерация CSS-траекторий и стадий мутаций для 4 фигурок
         for (fIdx in 0..3) {
             val figNum = fIdx + 1
-            val rotSign = if (fIdx % 2 == 0) 1 else -1
-            val figOpacity = 0.72 + rand.nextDouble() * 0.28 // Случайная плотность/прозрачность фигурки
-            val kfFly = StringBuilder()
+            val kfPoints = StringBuilder()
 
-            for (step in 0..8) {
-                val pct = step * 12.5
-                val pt = waypoints[step][fIdx]
-                val rot = (step * 45 * rotSign) + (if (step in 1..7) (rand.nextInt(30) - 15) else 0)
-                kfFly.append("    ${String.format(java.util.Locale.US, "%.1f", pct)}% { transform: translate3d(${String.format(java.util.Locale.US, "%.1f", pt.first)}vw, ${String.format(java.util.Locale.US, "%.1f", pt.second)}vh, 0) rotate(${rot}deg); }\n")
+            // Записываем ключевые кадры полета (каждые 3 шага = 0.75 сек для гладкости и легкости CSS)
+            for (step in 0..stepsCount step 3) {
+                val pct = (step.toDouble() / stepsCount) * 100.0
+                val (x, y, rot) = trajectory[fIdx][step]
+                kfPoints.append("    ${String.format(java.util.Locale.US, "%.1f", pct)}% { transform: translate3d(${String.format(java.util.Locale.US, "%.1f", x)}vw, ${String.format(java.util.Locale.US, "%.1f", y)}vh, 0) rotate(${String.format(java.util.Locale.US, "%.1f", rot)}deg); }\n")
             }
+            // Точный последний кадр 100%
+            val (endX, endY, endRot) = trajectory[fIdx].last()
+            kfPoints.append("    100.0% { transform: translate3d(${String.format(java.util.Locale.US, "%.1f", endX)}vw, ${String.format(java.util.Locale.US, "%.1f", endY)}vh, 0) rotate(${String.format(java.util.Locale.US, "%.1f", endRot)}deg); }\n")
 
             cssKeyframes.append("""
-  @keyframes fly_anim_$figNum {
-$kfFly  }
+  @keyframes fly_body_$figNum {
+$kfPoints  }
   .fig-box-$figNum {
-    animation: fly_anim_$figNum ${cycleDuration}s ease-in-out infinite;
-    opacity: ${String.format(java.util.Locale.US, "%.2f", figOpacity)};
+    animation: fly_body_$figNum ${totalSec}s linear infinite;
   }
 """)
 
-            // Вычисляем моменты мутации строго для этой фигурки
-            // Фигурка стартует на стадии 0, и при каждом шаге, где она была выбрана жертвой, переходит на новую стадию
-            val mutationSteps = (1..7).filter { victimsAtStep[it] == fIdx }
-            val stagesHtml = StringBuilder()
+            // Мутации для этой фигурки: разбиваем 0..100% на интервалы
+            val mutations = bodyMutations[fIdx]
+            val intervals = mutableListOf<Triple<Double, Double, MutationEvt?>>()
+            var lastP = 0.0
 
-            // Набор временных интервалов для стадий
-            val stageIntervals = mutableListOf<Pair<Double, Double>>()
-            var lastPct = 0.0
-            for (mStep in mutationSteps) {
-                val mPct = mStep * 12.5
-                stageIntervals.add(Pair(lastPct, mPct))
-                lastPct = mPct
+            if (mutations.isEmpty()) {
+                intervals.add(Triple(0.0, 100.0, null))
+            } else {
+                for (m in mutations) {
+                    val mPct = (m.timeSec / totalSec) * 100.0
+                    intervals.add(Triple(lastP, mPct, m))
+                    lastP = mPct
+                }
+                intervals.add(Triple(lastP, 100.0, null))
             }
-            stageIntervals.add(Pair(lastPct, 100.0))
 
-            val shuffledGlyphs = glyphsPool.shuffled(rand)
-            val shuffledColors = pastelColors.shuffled(rand)
+            val stagesHtml = StringBuilder()
+            val initGlyph = glyphsPool[rand.nextInt(glyphsPool.size)]
+            val initColor = pastelColors[rand.nextInt(pastelColors.size)]
+            val initSize = 44 + rand.nextInt(28)
 
-            for (sIdx in stageIntervals.indices) {
+            for (sIdx in intervals.indices) {
                 val sNum = sIdx + 1
-                val (stStart, stEnd) = stageIntervals[sIdx]
-                val glyph = shuffledGlyphs[sIdx % shuffledGlyphs.size]
-                val color = shuffledColors[sIdx % shuffledColors.size]
-                val size = 44 + rand.nextInt(28) // 44 - 72 px
+                val (stStart, stEnd, mut) = intervals[sIdx]
+                val g = mut?.glyph ?: initGlyph
+                val c = mut?.color ?: initColor
+                val s = mut?.size ?: initSize
 
-                val animName = "stage_anim_${figNum}_$sNum"
+                val animName = "stage_body_${figNum}_$sNum"
                 if (stStart == 0.0) {
                     cssKeyframes.append("""
   @keyframes $animName {
     0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
-    ${String.format(java.util.Locale.US, "%.1f", stEnd - 0.4)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", stEnd - 0.3)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
     ${String.format(java.util.Locale.US, "%.1f", stEnd)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
     100% { opacity: 0; }
   }
@@ -386,8 +499,8 @@ $kfFly  }
   @keyframes $animName {
     0%, ${String.format(java.util.Locale.US, "%.1f", stStart - 0.1)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
     ${String.format(java.util.Locale.US, "%.1f", stStart)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.28); }
-    ${String.format(java.util.Locale.US, "%.1f", stStart + 1.2)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
-    ${String.format(java.util.Locale.US, "%.1f", stEnd - 0.4)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", stStart + 1.0)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", stEnd - 0.3)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
     ${String.format(java.util.Locale.US, "%.1f", stEnd)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
     100% { opacity: 0; }
   }
@@ -395,13 +508,13 @@ $kfFly  }
                 }
 
                 cssKeyframes.append("""
-  .fig-box-$figNum .stage-$sNum {
-    animation: $animName ${cycleDuration}s infinite;
-    font-size: ${size}px;
-    color: $color;
+  .fig-box-$figNum .stg-$sNum {
+    animation: $animName ${totalSec}s infinite;
+    font-size: ${s}px;
+    color: $c;
   }
 """)
-                stagesHtml.append("      <div class=\"glyph-stage stage-$sNum\">$glyph</div>\n")
+                stagesHtml.append("      <div class=\"glyph-stage stg-$sNum\">$g</div>\n")
             }
 
             cssFiguresHtml.append("""    <div class="css-fig-box fig-box-$figNum">
@@ -693,10 +806,7 @@ $quotesHtml
         this.vy = -Math.abs(this.vy);
         hit = true;
       }
-
-      if (hit) {
-        this.mutate();
-      }
+      // При ударе о стенку символ НЕ меняется!
     };
 
     Item.prototype.draw = function(c) {
@@ -739,8 +849,12 @@ $quotesHtml
             b.vx += p * nx;
             b.vy += p * ny;
 
-            a.mutate();
-            b.mutate();
+            // Мутирует СТРОГО ОДИН из столкнувшихся участников!
+            if (Math.random() < 0.5) {
+              a.mutate();
+            } else {
+              b.mutate();
+            }
           }
         }
       }

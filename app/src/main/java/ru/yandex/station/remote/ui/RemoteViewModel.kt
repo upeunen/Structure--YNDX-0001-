@@ -152,6 +152,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var activePositionSec: Long = 0L
     private var isPlaybackPaused: Boolean = false
     private var playbackMonitorJob: kotlinx.coroutines.Job? = null
+    private var chiplMonitorJob: kotlinx.coroutines.Job? = null
     private var bufferingJob: kotlinx.coroutines.Job? = null
     private var userRequestedContinue: Boolean = false
     private var targetBufferBytes: Long = 10 * 1024 * 1024L // 10 МБ по умолчанию
@@ -757,6 +758,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun launchAlice() {
         vibrate(50)
         stopPlaybackMonitor()
+        stopChiplPlaybackMonitor()
         val previousTorrentHash = activeSeriesHash
         _uiState.value = _uiState.value.copy(
             activeMoviePlaying = null,
@@ -812,6 +814,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 StationMediaManager.ensureChiplDeployed(getApplication(), adbClient)
                 val streamUrl = if (quality == 256) "http://radio.4duk.ru/4duk256.mp3" else "http://radio.4duk.ru/4duk128.mp3"
                 StationMediaManager.showTvChipl(adbClient, streamUrl)
+                startChiplPlaybackMonitor(streamUrl)
                 _uiState.value = _uiState.value.copy(
                     isChiplLoading = false,
                     isChiplPlaying = true,
@@ -819,6 +822,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     lastMessage = if (wasMovieActive) "Фильм остановлен, память очищена, играет радио" else "Эфир Чипльдук ($quality кбит/с) включен"
                 )
             } catch (e: Exception) {
+                stopChiplPlaybackMonitor()
                 _uiState.value = _uiState.value.copy(
                     isChiplLoading = false,
                     lastMessage = "Ошибка запуска радио: ${e.message}"
@@ -827,8 +831,37 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun startChiplPlaybackMonitor(streamUrl: String) {
+        stopChiplPlaybackMonitor()
+        chiplMonitorJob = viewModelScope.launch(Dispatchers.IO) {
+            var missCount = 0
+            while (isActive) {
+                delay(4000)
+                if (!_uiState.value.isChiplPlaying) break
+                val session = readActiveMediaSessionFast()
+                if (session != null && session.first == 3) {
+                    missCount = 0
+                } else {
+                    missCount++
+                    // Если плеер молчит более 8 секунд (2 проверки подряд), мягко восстанавливаем поток
+                    if (missCount >= 2 && _uiState.value.isChiplPlaying) {
+                        missCount = 0
+                        addLog("Радио 4duk: поток замолчал, сторож автоматически возобновляет воспроизведение...")
+                        StationMediaManager.resumeChipl(adbClient, streamUrl)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopChiplPlaybackMonitor() {
+        chiplMonitorJob?.cancel()
+        chiplMonitorJob = null
+    }
+
     fun pauseChipl() {
         vibrate(40)
+        stopChiplPlaybackMonitor()
         _uiState.value = _uiState.value.copy(
             isChiplPlaying = false,
             lastMessage = "Радио Чипльдук приостановлено"
@@ -844,6 +877,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun stopChipl() {
         vibrate(50)
+        stopChiplPlaybackMonitor()
         _uiState.value = _uiState.value.copy(
             isChiplPlaying = false,
             lastMessage = "Радио выключено, экран Алисы"

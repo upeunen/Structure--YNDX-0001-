@@ -213,31 +213,67 @@ object StationMediaManager {
             quotesHtml.append("  <div class=\"floating-quote q$qIdx\">${phrases[i]}</div>\n")
         }
 
-        // 4 случайные разношерстные фигурки крупного размера (48-74px), вписанные в экран
-        val figuresPool = listOf(
-            "🐱", "🫖", "🍕", "🛸", "🧦", "🍌", "🐌", "🍞", "🐧", "🐟", "🍳", "🌵", "⏰", "🎩", "🧀", "🦆", "🥕", "☕", "🍩"
-        ).shuffled().take(4)
+        // Богатая библиотека японских каомодзи и ретро-символов
+        val glyphsPool = listOf(
+            "ʕ•ᴥ•ʔ", "(⊙_☉)", "(¬‿¬)", "( ﾟヮﾟ)", "(ಠ_ಠ)", "(づ｡◕‿‿◕｡)づ",
+            "(o˘◡˘o)", "(°o°)", "(ツ)", "(^_−)☆", "(•‿•)", "(¬_¬)",
+            "(⊙︿⊙)", "(o_O)", "(╯°□°)╯", "(◕‿◕)", "(ง •_•)ง", "(・_・)",
+            "(｡♥‿♥｡)", "( ´ ▽ ` )", "(^Д^)", "(ʘ‿ʘ)",
+            "✦", "◈", "♨", "✿", "☼", "☾", "☯", "☘", "☄", "♫", "⚗", "⯎", "⚓", "⚡", "❖", "❂", "✺", "✧", "☁", "☂"
+        )
 
-        val orbitHtml = StringBuilder()
-        val orbitStyles = StringBuilder()
+        // Мягкая ненавязчивая пастельная палитра для медитативного OLED-экрана
+        val pastelColors = listOf(
+            "#F4B6C2", "#D1C4E9", "#A7F3D0", "#86EFAC", "#FDE68A",
+            "#FED7AA", "#BAE6FD", "#E2E8F0", "#FECDD3", "#FBCFE8",
+            "#CBD5E1", "#99F6E4"
+        )
 
-        val baseDiameters = listOf(260, 410, 560, 710)
+        val glyphsJson = glyphsPool.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
+        val colorsJson = pastelColors.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
 
-        for (i in figuresPool.indices) {
-            val idx = i + 1
-            val figure = figuresPool[i]
-            val diameter = baseDiameters[i] + rand.nextInt(30)
-            val duration = 9.0 + rand.nextDouble() * 25.0
-            val delay = -(rand.nextDouble() * duration)
-            val isClockwise = rand.nextBoolean()
-            val animName = if (isClockwise) "orbitClockwise" else "orbitCounter"
-            val fontSize = 48 + rand.nextInt(26) // достаточно большие, чтобы было отлично видно (48-74px)
+        // Генерация аппаратного CSS-фоллбэка для 4 фигурок со случайными траекториями, отскоками и мутациями
+        val cssFiguresHtml = StringBuilder()
+        val cssKeyframes = StringBuilder()
 
-            orbitStyles.append("""
-  .o$idx { width: ${diameter}px; height: ${diameter}px; animation: $animName ${String.format(java.util.Locale.US, "%.1f", duration)}s linear infinite; animation-delay: ${String.format(java.util.Locale.US, "%.1f", delay)}s; }
-  .o$idx .figure { font-size: ${fontSize}px; }
+        for (figIdx in 1..4) {
+            val durationSec = 35 + rand.nextInt(25) // 35 - 60 секунд на полный цикл
+            val startX = 10 + rand.nextInt(75)
+            val startY = 10 + rand.nextInt(75)
+            val rotDir = if (rand.nextBoolean()) 360 else -360
+            val initialGlyph = glyphsPool[rand.nextInt(glyphsPool.size)]
+            val initialColor = pastelColors[rand.nextInt(pastelColors.size)]
+            val initialSize = 44 + rand.nextInt(28) // 44-72px
+
+            val steps = 8
+            val keyframeBuilder = StringBuilder()
+            var curX = startX
+            var curY = startY
+
+            for (step in 0..steps) {
+                val pct = (step * 100) / steps
+                if (step == 0 || step == steps) {
+                    val rotDeg = if (step == 0) 0 else rotDir
+                    keyframeBuilder.append("    $pct% { transform: translate3d(${startX}vw, ${startY}vh, 0) rotate(${rotDeg}deg); }\n")
+                } else {
+                    // Симуляция отскоков от краев экрана
+                    curX = if (rand.nextBoolean()) (5 + rand.nextInt(25)) else (65 + rand.nextInt(25))
+                    curY = if (rand.nextBoolean()) (6 + rand.nextInt(25)) else (65 + rand.nextInt(22))
+                    val rotDeg = (rotDir * pct) / 100 + rand.nextInt(40) - 20
+                    keyframeBuilder.append("    $pct% { transform: translate3d(${curX}vw, ${curY}vh, 0) rotate(${rotDeg}deg); }\n")
+                }
+            }
+
+            cssKeyframes.append("""
+  @keyframes fly_anim_$figIdx {
+$keyframeBuilder  }
+  .fig-agent-$figIdx {
+    animation: fly_anim_$figIdx ${durationSec}s ease-in-out infinite;
+    font-size: ${initialSize}px;
+    color: $initialColor;
+  }
 """)
-            orbitHtml.append("  <div class=\"orbit o$idx\"><div class=\"figure\">$figure</div></div>\n")
+            cssFiguresHtml.append("    <div class=\"css-fig-item fig-agent-$figIdx\">$initialGlyph</div>\n")
         }
 
         return """<!DOCTYPE html>
@@ -257,6 +293,39 @@ object StationMediaManager {
     user-select: none;
     position: relative;
   }
+
+  /* Полноэкранный легкий холст физики 60 FPS */
+  #c {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  /* Аппаратный CSS-фоллбэк, если JS отключен в HTMLViewer */
+  #css-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .css-fig-item {
+    position: absolute;
+    top: 0;
+    left: 0;
+    white-space: nowrap;
+    text-shadow: 0 0 12px rgba(0, 0, 0, 0.9);
+    line-height: 1;
+  }
+
+$cssKeyframes
 
   /* Центральный минималистичный круг без теней */
   .center-stage {
@@ -297,35 +366,6 @@ object StationMediaManager {
     to { transform: rotate(360deg); }
   }
 
-  /* Сверхлегкие орбиты без теней */
-  .orbit {
-    position: absolute;
-    top: 45%;
-    left: 50%;
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 10;
-  }
-
-  .figure {
-    position: absolute;
-    top: 50%;
-    left: 100%;
-    transform: translate(-50%, -50%);
-  }
-
-  @keyframes orbitClockwise {
-    from { transform: translate(-50%, -50%) rotate(0deg); }
-    to { transform: translate(-50%, -50%) rotate(360deg); }
-  }
-
-  @keyframes orbitCounter {
-    from { transform: translate(-50%, -50%) rotate(360deg); }
-    to { transform: translate(-50%, -50%) rotate(0deg); }
-  }
-
-$orbitStyles
-
   /* Парящие японские хокку без рамок прямо на черном фоне OLED */
   .floating-quote {
     position: absolute;
@@ -355,10 +395,14 @@ $quoteStyles
 </head>
 <body>
 
-  <!-- 4 случайные разношерстные фигурки крупного размера -->
-$orbitHtml
+  <!-- Холст для честной динамической физики столкновений и мутаций (при активном JS) -->
+  <canvas id="c"></canvas>
 
-  <!-- Центральный минималистичный круг с официальным фавиконом Чипльдука -->
+  <!-- Аппаратный CSS-слой 4 фигурок на случай отключенного JS в WebView -->
+  <div id="css-layer">
+$cssFiguresHtml  </div>
+
+  <!-- Центральный круг с официальным фавиконом Чипльдука (поверх фигурок) -->
   <div class="center-stage">
     <div class="pulse-disc">
       <img src="$FAVICON_B64" class="favicon-img" alt="4duk">
@@ -367,6 +411,166 @@ $orbitHtml
 
   <!-- Всплывающие случайные японские хокку -->
 $quotesHtml
+
+<script>
+(function() {
+  try {
+    var cvs = document.getElementById('c');
+    if (!cvs) return;
+    var ctx = cvs.getContext('2d');
+    if (!ctx) return;
+
+    // Скрываем CSS-фоллбэк, так как JS успешно запущен
+    var fb = document.getElementById('css-layer');
+    if (fb) fb.style.display = 'none';
+
+    var W = window.innerWidth || 1920;
+    var H = window.innerHeight || 1080;
+    cvs.width = W;
+    cvs.height = H;
+
+    window.addEventListener('resize', function() {
+      W = window.innerWidth || 1920;
+      H = window.innerHeight || 1080;
+      cvs.width = W;
+      cvs.height = H;
+    });
+
+    var glyphs = $glyphsJson;
+    var colors = $colorsJson;
+
+    function rnd(min, max) { return min + Math.random() * (max - min); }
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    function Item(id) {
+      this.id = id;
+      this.size = Math.floor(rnd(42, 74));
+      this.radius = this.size * 0.65;
+      this.x = rnd(this.radius + 30, W - this.radius - 30);
+      this.y = rnd(this.radius + 30, H - this.radius - 30);
+      var speed = rnd(1.2, 2.6);
+      var dir = rnd(0, Math.PI * 2);
+      this.vx = Math.cos(dir) * speed;
+      this.vy = Math.sin(dir) * speed;
+      this.angle = rnd(0, Math.PI * 2);
+      this.vRot = rnd(0.004, 0.015) * (Math.random() < 0.5 ? 1 : -1);
+      this.glyph = pick(glyphs);
+      this.color = pick(colors);
+    }
+
+    Item.prototype.mutate = function() {
+      var nextG = pick(glyphs);
+      var tries = 0;
+      while (nextG === this.glyph && tries < 5) {
+        nextG = pick(glyphs);
+        tries++;
+      }
+      this.glyph = nextG;
+      this.color = pick(colors);
+      this.size = Math.floor(rnd(42, 74));
+      this.radius = this.size * 0.65;
+      // Случайное легкое обновление импульса
+      var curSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+      var newSpeed = Math.max(1.1, Math.min(3.2, curSpeed * rnd(0.85, 1.25)));
+      var curDir = Math.atan2(this.vy, this.vx) + rnd(-0.35, 0.35);
+      this.vx = Math.cos(curDir) * newSpeed;
+      this.vy = Math.sin(curDir) * newSpeed;
+      this.vRot = rnd(0.004, 0.015) * (Math.random() < 0.5 ? 1 : -1);
+    };
+
+    Item.prototype.update = function() {
+      this.x += this.vx;
+      this.y += this.vy;
+      this.angle += this.vRot;
+
+      var r = this.radius;
+      var hit = false;
+      if (this.x - r < 12) {
+        this.x = r + 12;
+        this.vx = Math.abs(this.vx);
+        hit = true;
+      } else if (this.x + r > W - 12) {
+        this.x = W - 12 - r;
+        this.vx = -Math.abs(this.vx);
+        hit = true;
+      }
+      if (this.y - r < 12) {
+        this.y = r + 12;
+        this.vy = Math.abs(this.vy);
+        hit = true;
+      } else if (this.y + r > H - 12) {
+        this.y = H - 12 - r;
+        this.vy = -Math.abs(this.vy);
+        hit = true;
+      }
+
+      if (hit) {
+        this.mutate();
+      }
+    };
+
+    Item.prototype.draw = function(c) {
+      c.save();
+      c.translate(this.x, this.y);
+      c.rotate(this.angle);
+      c.font = this.size + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      c.fillStyle = this.color;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(this.glyph, 0, 0);
+      c.restore();
+    };
+
+    var items = [new Item(0), new Item(1), new Item(2), new Item(3)];
+
+    function checkCollisions() {
+      for (var i = 0; i < items.length; i++) {
+        for (var j = i + 1; j < items.length; j++) {
+          var a = items[i];
+          var b = items[j];
+          var dx = b.x - a.x;
+          var dy = b.y - a.y;
+          var dist = Math.sqrt(dx * dx + dy * dy);
+          var minDist = a.radius + b.radius;
+          if (dist < minDist && dist > 0.01) {
+            var nx = dx / dist;
+            var ny = dy / dist;
+            var overlap = minDist - dist;
+            a.x -= nx * overlap * 0.5;
+            a.y -= ny * overlap * 0.5;
+            b.x += nx * overlap * 0.5;
+            b.y += ny * overlap * 0.5;
+
+            var kx = a.vx - b.vx;
+            var ky = a.vy - b.vy;
+            var p = 2 * (nx * kx + ny * ky) / 2;
+            a.vx -= p * nx;
+            a.vy -= p * ny;
+            b.vx += p * nx;
+            b.vy += p * ny;
+
+            a.mutate();
+            b.mutate();
+          }
+        }
+      }
+    }
+
+    function frame() {
+      ctx.clearRect(0, 0, W, H);
+      for (var i = 0; i < items.length; i++) {
+        items[i].update();
+      }
+      checkCollisions();
+      for (var i = 0; i < items.length; i++) {
+        items[i].draw(ctx);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>"""
     }
@@ -416,6 +620,7 @@ $quotesHtml
 
     suspend fun showTvChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
+            adbClient.execute("echo 1 > /data/local/tmp/current_radio_active")
             // 1. Принудительно глушим старый экранный процесс (прелоадер кинозала)
             adbClient.execute("am force-stop com.android.htmlviewer")
             kotlinx.coroutines.delay(100)
@@ -435,19 +640,20 @@ $quotesHtml
 
     suspend fun pauseChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("input keyevent 127; input keyevent 86; am force-stop org.videolan.vlc")
+            adbClient.execute("rm -f /data/local/tmp/current_radio_active; input keyevent 127; input keyevent 86; am force-stop org.videolan.vlc")
         } catch (_: Exception) {}
     }
 
     suspend fun resumeChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
+            adbClient.execute("echo 1 > /data/local/tmp/current_radio_active")
             adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" --ei network-caching 8000 --es extra_network_caching 8000")
         } catch (_: Exception) {}
     }
 
     suspend fun hideTvChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; input keyevent 86")
+            adbClient.execute("rm -f /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; input keyevent 86; am start -n ru.yandex.quasar.app/.MainActivity")
         } catch (_: Exception) {}
     }
 

@@ -232,48 +232,113 @@ object StationMediaManager {
         val glyphsJson = glyphsPool.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
         val colorsJson = pastelColors.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
 
-        // Генерация аппаратного CSS-фоллбэка для 4 фигурок со случайными траекториями, отскоками и мутациями
+        // Генерация синхронизированных траекторий столкновений и смены стадий (сущностей) для 4 фигурок
         val cssFiguresHtml = StringBuilder()
         val cssKeyframes = StringBuilder()
+        val cycleDuration = 38 + rand.nextInt(6) // 38-43 секунды на полный красивый цикл
 
-        for (figIdx in 1..4) {
-            val durationSec = 35 + rand.nextInt(25) // 35 - 60 секунд на полный цикл
-            val startX = 10 + rand.nextInt(75)
-            val startY = 10 + rand.nextInt(75)
-            val rotDir = if (rand.nextBoolean()) 360 else -360
-            val initialGlyph = glyphsPool[rand.nextInt(glyphsPool.size)]
-            val initialColor = pastelColors[rand.nextInt(pastelColors.size)]
-            val initialSize = 44 + rand.nextInt(28) // 44-72px
+        // Таблица координат (в vw и vh) для 4 фигурок на 9 контрольных точках времени (0..8)
+        // Каждая точка соответствует столкновению пары фигурок или отскоку от стены
+        val rx = (rand.nextDouble() * 3.0 - 1.5)
+        val ry = (rand.nextDouble() * 3.0 - 1.5)
 
-            val steps = 8
-            val keyframeBuilder = StringBuilder()
-            var curX = startX
-            var curY = startY
+        val waypoints = listOf(
+            // 0: Старт из угловых квадрантов
+            listOf(Pair(12.0 + rx, 15.0 + ry), Pair(82.0 + rx, 15.0 + ry), Pair(82.0 + rx, 78.0 + ry), Pair(12.0 + rx, 78.0 + ry)),
+            // 1 (12.5%): СТОЛКНОВЕНИЕ Ф1 и Ф2 (верх по центру, дистанция 6vw)
+            listOf(Pair(46.0 + rx, 16.0 + ry), Pair(52.0 + rx, 16.0 + ry), Pair(92.0 + rx, 48.0 + ry), Pair(28.0 + rx, 88.0 + ry)),
+            // 2 (25.0%): СТОЛКНОВЕНИЕ Ф3 и Ф4 (низ по центру, дистанция 6vw)
+            listOf(Pair(6.0 + rx, 45.0 + ry), Pair(90.0 + rx, 12.0 + ry), Pair(53.0 + rx, 78.0 + ry), Pair(47.0 + rx, 78.0 + ry)),
+            // 3 (37.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф4 внизу-слева, Ф2 с Ф3 вверху-справа)
+            listOf(Pair(20.0 + rx, 72.0 + ry), Pair(74.0 + rx, 26.0 + ry), Pair(80.0 + rx, 30.0 + ry), Pair(26.0 + rx, 68.0 + ry)),
+            // 4 (50.0%): СТОЛКНОВЕНИЕ Ф1 и Ф2 (центр-лево)
+            listOf(Pair(35.0 + rx, 48.0 + ry), Pair(41.0 + rx, 48.0 + ry), Pair(70.0 + rx, 88.0 + ry), Pair(8.0 + rx, 25.0 + ry)),
+            // 5 (62.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф3, Ф2 с Ф4)
+            listOf(Pair(30.0 + rx, 32.0 + ry), Pair(64.0 + rx, 64.0 + ry), Pair(36.0 + rx, 34.0 + ry), Pair(70.0 + rx, 66.0 + ry)),
+            // 6 (75.0%): СТОЛКНОВЕНИЕ Ф3 и Ф4 (справа вверху)
+            listOf(Pair(8.0 + rx, 14.0 + ry), Pair(92.0 + rx, 70.0 + ry), Pair(72.0 + rx, 22.0 + ry), Pair(78.0 + rx, 22.0 + ry)),
+            // 7 (87.5%): ПАРНОЕ СТОЛКНОВЕНИЕ (Ф1 с Ф4 вверху-слева, Ф2 с Ф3 внизу-справа)
+            listOf(Pair(22.0 + rx, 26.0 + ry), Pair(78.0 + rx, 70.0 + ry), Pair(72.0 + rx, 74.0 + ry), Pair(28.0 + rx, 28.0 + ry)),
+            // 8 (100%): Завершение цикла, бесшовный возврат в старт
+            listOf(Pair(12.0 + rx, 15.0 + ry), Pair(82.0 + rx, 15.0 + ry), Pair(82.0 + rx, 78.0 + ry), Pair(12.0 + rx, 78.0 + ry))
+        )
 
-            for (step in 0..steps) {
-                val pct = (step * 100) / steps
-                if (step == 0 || step == steps) {
-                    val rotDeg = if (step == 0) 0 else rotDir
-                    keyframeBuilder.append("    $pct% { transform: translate3d(${startX}vw, ${startY}vh, 0) rotate(${rotDeg}deg); }\n")
-                } else {
-                    // Симуляция отскоков от краев экрана
-                    curX = if (rand.nextBoolean()) (5 + rand.nextInt(25)) else (65 + rand.nextInt(25))
-                    curY = if (rand.nextBoolean()) (6 + rand.nextInt(25)) else (65 + rand.nextInt(22))
-                    val rotDeg = (rotDir * pct) / 100 + rand.nextInt(40) - 20
-                    keyframeBuilder.append("    $pct% { transform: translate3d(${curX}vw, ${curY}vh, 0) rotate(${rotDeg}deg); }\n")
-                }
+        // Генерация CSS-анимаций видимости стадий (смена каомодзи при каждом ударе)
+        for (st in 1..8) {
+            val startPct = (st - 1) * 12.5
+            val endPct = st * 12.5
+            val flashPct = startPct + 1.2
+            val closePct = endPct - 0.4
+
+            if (st == 1) {
+                cssKeyframes.append("""
+  @keyframes stage_anim_1 {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", closePct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", endPct)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+""")
+            } else {
+                cssKeyframes.append("""
+  @keyframes stage_anim_$st {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    ${String.format(java.util.Locale.US, "%.1f", startPct - 0.1)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    ${String.format(java.util.Locale.US, "%.1f", startPct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.28); }
+    ${String.format(java.util.Locale.US, "%.1f", flashPct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", closePct)}% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    ${String.format(java.util.Locale.US, "%.1f", endPct)}% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+""")
+            }
+        }
+
+        // Формирование 4 фигурок с их траекториями и стадиями трансформаций
+        for (fIdx in 0..3) {
+            val figNum = fIdx + 1
+            val rotSign = if (fIdx % 2 == 0) 1 else -1
+            val kfFly = StringBuilder()
+
+            for (step in 0..8) {
+                val pct = step * 12.5
+                val pt = waypoints[step][fIdx]
+                val rot = (step * 45 * rotSign) + (if (step in 1..7) (rand.nextInt(30) - 15) else 0)
+                kfFly.append("    ${String.format(java.util.Locale.US, "%.1f", pct)}% { transform: translate3d(${String.format(java.util.Locale.US, "%.1f", pt.first)}vw, ${String.format(java.util.Locale.US, "%.1f", pt.second)}vh, 0) rotate(${rot}deg); }\n")
             }
 
             cssKeyframes.append("""
-  @keyframes fly_anim_$figIdx {
-$keyframeBuilder  }
-  .fig-agent-$figIdx {
-    animation: fly_anim_$figIdx ${durationSec}s ease-in-out infinite;
-    font-size: ${initialSize}px;
-    color: $initialColor;
+  @keyframes fly_anim_$figNum {
+$kfFly  }
+  .fig-box-$figNum {
+    animation: fly_anim_$figNum ${cycleDuration}s ease-in-out infinite;
   }
 """)
-            cssFiguresHtml.append("    <div class=\"css-fig-item fig-agent-$figIdx\">$initialGlyph</div>\n")
+
+            // Генерируем 8 стадий (каомодзи + цвет + размер) для этой фигурки
+            val stagesHtml = StringBuilder()
+            val shuffledGlyphs = glyphsPool.shuffled(rand)
+            val shuffledColors = pastelColors.shuffled(rand)
+
+            for (st in 1..8) {
+                val glyph = shuffledGlyphs[st % shuffledGlyphs.size]
+                val color = shuffledColors[st % shuffledColors.size]
+                val size = 44 + rand.nextInt(28) // 44 - 72 px
+                val tilt = rand.nextInt(20) - 10
+
+                cssKeyframes.append("""
+  .fig-box-$figNum .stage-$st {
+    animation: stage_anim_$st ${cycleDuration}s infinite;
+    font-size: ${size}px;
+    color: $color;
+  }
+""")
+                stagesHtml.append("      <div class=\"glyph-stage stage-$st\">$glyph</div>\n")
+            }
+
+            cssFiguresHtml.append("""    <div class="css-fig-box fig-box-$figNum">
+$stagesHtml    </div>
+""")
         }
 
         return """<!DOCTYPE html>
@@ -316,13 +381,30 @@ $keyframeBuilder  }
     pointer-events: none;
   }
 
-  .css-fig-item {
+  .css-fig-box {
     position: absolute;
     top: 0;
     left: 0;
+    width: 90px;
+    height: 90px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .glyph-stage {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    opacity: 0;
     white-space: nowrap;
-    text-shadow: 0 0 12px rgba(0, 0, 0, 0.9);
     line-height: 1;
+    text-shadow: 0 0 14px rgba(0, 0, 0, 0.95);
+    user-select: none;
+    pointer-events: none;
   }
 
 $cssKeyframes

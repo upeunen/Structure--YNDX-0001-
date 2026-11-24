@@ -109,6 +109,86 @@ class AdbClient(
         }
     }
 
+    suspend fun pushFile(remotePath: String, bytes: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            Socket().use { socket ->
+                socket.reuseAddress = true
+                socket.tcpNoDelay = true
+                socket.setSoLinger(true, 0)
+                socket.soTimeout = timeoutMs
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
+                val out = socket.getOutputStream()
+                val input = socket.getInputStream()
+
+                // 1. Рукопожатие CNXN
+                val cnxnData = "host::\u0000".toByteArray(StandardCharsets.UTF_8)
+                val cnxnMsg = AdbProtocol.Message(
+                    command = AdbProtocol.A_CNXN,
+                    arg0 = AdbProtocol.A_VERSION,
+                    arg1 = AdbProtocol.MAX_PAYLOAD,
+                    data = cnxnData
+                )
+                cnxnMsg.write(out)
+
+                val cnxnResponse = AdbProtocol.Message.read(input)
+                if (cnxnResponse.command != AdbProtocol.A_CNXN) {
+                    return@withContext Result.failure(Exception("Устройство отклонило подключение ADB"))
+                }
+
+                // 2. Открытие shell:cat > remotePath
+                val localId = 1
+                val cmdData = "shell:cat > $remotePath\u0000".toByteArray(StandardCharsets.UTF_8)
+                val openMsg = AdbProtocol.Message(
+                    command = AdbProtocol.A_OPEN,
+                    arg0 = localId,
+                    arg1 = 0,
+                    data = cmdData
+                )
+                openMsg.write(out)
+
+                // 3. Подтверждение OKAY
+                val openResponse = AdbProtocol.Message.read(input)
+                if (openResponse.command != AdbProtocol.A_OKAY) {
+                    return@withContext Result.failure(Exception("Команда cat не принята устройством"))
+                }
+
+                val remoteId = openResponse.arg0
+                val chunkSize = 4096
+                var offset = 0
+
+                while (offset < bytes.size) {
+                    val end = minOf(offset + chunkSize, bytes.size)
+                    val chunk = bytes.copyOfRange(offset, end)
+                    val wrteMsg = AdbProtocol.Message(
+                        command = AdbProtocol.A_WRTE,
+                        arg0 = localId,
+                        arg1 = remoteId,
+                        data = chunk
+                    )
+                    wrteMsg.write(out)
+
+                    val ackMsg = AdbProtocol.Message.read(input)
+                    if (ackMsg.command != AdbProtocol.A_OKAY) {
+                        return@withContext Result.failure(Exception("Ошибка подтверждения записи блока"))
+                    }
+                    offset = end
+                }
+
+                // Закрываем stdin (EOF для cat)
+                val clseMsg = AdbProtocol.Message(
+                    command = AdbProtocol.A_CLSE,
+                    arg0 = localId,
+                    arg1 = remoteId
+                )
+                clseMsg.write(out)
+
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun executeFast(command: String): Result<Unit> = withContext(Dispatchers.IO) {
         val res = execute(command)
         if (res.isSuccess) {

@@ -145,21 +145,13 @@ object StationMediaManager {
                 return@withContext true
             }
 
-            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-            val tmpB64 = "/data/local/tmp/preload.b64"
-            adbClient.execute("rm -f $tmpB64 $REMOTE_PRELOAD_PATH")
-
-            val chunkSize = 1500
-            var i = 0
-            while (i < b64.length) {
-                val end = minOf(i + chunkSize, b64.length)
-                val part = b64.substring(i, end)
-                adbClient.execute("printf '%s' '$part' >> $tmpB64")
-                i += chunkSize
+            val deployRes = adbClient.pushFile(REMOTE_PRELOAD_PATH, bytes)
+            if (deployRes.isSuccess) {
+                adbClient.execute("chmod 777 $REMOTE_PRELOAD_PATH")
+                true
+            } else {
+                false
             }
-
-            val deployRes = adbClient.execute("/system/bin/busybox-smp base64 -d $tmpB64 > $REMOTE_PRELOAD_PATH && rm -f $tmpB64 && chmod 777 $REMOTE_PRELOAD_PATH")
-            deployRes.isSuccess
         } catch (_: Exception) {
             false
         }
@@ -735,22 +727,13 @@ $quotesHtml
         try {
             val htmlContent = generateRandomChiplHtml(context)
             val bytes = htmlContent.toByteArray(Charsets.UTF_8)
-
-            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-            val tmpB64 = "/data/local/tmp/chipl.b64"
-            adbClient.execute("rm -f $tmpB64 $REMOTE_CHIPL_PATH")
-
-            val chunkSize = 1500
-            var i = 0
-            while (i < b64.length) {
-                val end = minOf(i + chunkSize, b64.length)
-                val part = b64.substring(i, end)
-                adbClient.execute("printf '%s' '$part' >> $tmpB64")
-                i += chunkSize
+            val deployRes = adbClient.pushFile(REMOTE_CHIPL_PATH, bytes)
+            if (deployRes.isSuccess) {
+                adbClient.execute("chmod 777 $REMOTE_CHIPL_PATH")
+                true
+            } else {
+                false
             }
-
-            val deployRes = adbClient.execute("/system/bin/busybox-smp base64 -d $tmpB64 > $REMOTE_CHIPL_PATH && rm -f $tmpB64 && chmod 777 $REMOTE_CHIPL_PATH")
-            deployRes.isSuccess
         } catch (_: Exception) {
             false
         }
@@ -759,7 +742,7 @@ $quotesHtml
     suspend fun showTvChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
             adbClient.execute("echo 1 > /data/local/tmp/current_radio_active")
-            // 1. Принудительно глушим старый экранный процесс (прелоадер кинозала)
+            // 1. Принудительно глушим старый экранный процесс (прелоадер кинозала / старый viewer)
             adbClient.execute("am force-stop com.android.htmlviewer")
             kotlinx.coroutines.delay(100)
             // 2. Останавливаем лишние приложения и очищаем память
@@ -769,9 +752,9 @@ $quotesHtml
             adbClient.execute("svc power stayon true; input keyevent 224")
             // 4. Запускаем фоном аудиопоток через надежный VideoPlayerActivity с кэшированием 8 секунд
             adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" --ei network-caching 8000 --es extra_network_caching 8000")
-            // Небольшая задержка, чтобы плеер подхватил поток
-            kotlinx.coroutines.delay(600)
-            // 5. Запускаем чистую заставку chipl.html на весь экран
+            // Даем VLC надежно инициализироваться и начать воспроизведение аудио (1400 мс)
+            kotlinx.coroutines.delay(1400)
+            // 5. Запускаем чистую заставку chipl.html на весь экран поверх плеера
             adbClient.execute("am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_CHIPL_PATH -t text/html")
         } catch (_: Exception) {}
     }
@@ -786,6 +769,8 @@ $quotesHtml
         try {
             adbClient.execute("echo 1 > /data/local/tmp/current_radio_active")
             adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" --ei network-caching 8000 --es extra_network_caching 8000")
+            kotlinx.coroutines.delay(1200)
+            adbClient.execute("am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_CHIPL_PATH -t text/html")
         } catch (_: Exception) {}
     }
 

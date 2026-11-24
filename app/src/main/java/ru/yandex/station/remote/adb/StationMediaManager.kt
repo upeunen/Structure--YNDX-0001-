@@ -178,43 +178,77 @@ object StationMediaManager {
 
     fun generateRandomChiplHtml(context: Context): String {
         val rand = java.util.Random()
-        val phrases = getRandomHaiku(context, count = 6)
-
-        val quotesHtml = StringBuilder()
-        val quoteStyles = StringBuilder()
-
-        for (i in phrases.indices) {
-            val qIdx = i + 1
-            // 4 безопасные зоны: гарантированно не выходят за экран и не наезжают на центр
-            val zone = rand.nextInt(4)
-            val (topPercent, leftPercent) = when (zone) {
-                0 -> Pair(8 + rand.nextInt(12), 10 + rand.nextInt(38))
-                1 -> Pair(72 + rand.nextInt(10), 10 + rand.nextInt(38))
-                2 -> Pair(25 + rand.nextInt(30), 5 + rand.nextInt(10))
-                else -> Pair(25 + rand.nextInt(30), 56 + rand.nextInt(12))
-            }
-
-            val delaySec = i * 130
-            quoteStyles.append("""
-  .q$qIdx {
-    top: ${topPercent}%;
-    left: ${leftPercent}%;
-    animation-delay: ${delaySec}s;
-  }
-""")
-            quotesHtml.append("  <div class=\"floating-quote q$qIdx\">${phrases[i]}</div>\n")
-        }
+        val haikuCount = 8
+        val phrases = getRandomHaiku(context, count = haikuCount)
+        val haikuDurationSec = 70.0
+        val totalHaikuCycle = haikuCount * haikuDurationSec
+        val fadeSec = 2.0
+        val pauseSec = 1.5
 
         // Палитра оттенков окантовки центрального диска
-        val discBorders = listOf("#FFCC00", "#34D399", "#818CF8", "#F472B6", "#38BDF8", "#FBBF24", "#E2E8F0")
-        val activeBorderColor = discBorders[rand.nextInt(discBorders.size)]
-        val pulseSec = 5.5 + rand.nextDouble() * 4.5
-        val spinSec = 18.0 + rand.nextDouble() * 18.0
-        val spinDir = if (rand.nextBoolean()) "360deg" else "-360deg"
+        val discBorders = listOf(
+            Pair("#FFCC00", "255, 204, 0"),
+            Pair("#34D399", "52, 211, 153"),
+            Pair("#818CF8", "129, 140, 248"),
+            Pair("#F472B6", "244, 114, 182"),
+            Pair("#38BDF8", "56, 189, 248"),
+            Pair("#FBBF24", "251, 191, 36"),
+            Pair("#E2E8F0", "226, 232, 240")
+        )
+        val selectedBorder = discBorders[rand.nextInt(discBorders.size)]
+        val activeBorderColor = selectedBorder.first
+        val activeRgb = selectedBorder.second
+        val pulseSec = 5.5 + rand.nextDouble() * 4.0
 
         // Палитра оттенков японских хокку
         val haikuColors = listOf("#FFD54F", "#FDE68A", "#E2E8F0", "#A7F3D0", "#BAE6FD", "#FED7AA")
         val activeHaikuColor = haikuColors[rand.nextInt(haikuColors.size)]
+
+        val haikuKeyframes = StringBuilder()
+        val haikuItemsHtml = StringBuilder()
+
+        for (i in phrases.indices) {
+            val hIdx = i + 1
+            val tStart = i * haikuDurationSec
+            val tEnd = (i + 1) * haikuDurationSec
+
+            val pctStart = (tStart / totalHaikuCycle) * 100.0
+            val pctFadeIn = ((tStart + fadeSec) / totalHaikuCycle) * 100.0
+            val pctFadeOut = ((tEnd - pauseSec - fadeSec) / totalHaikuCycle) * 100.0
+            val pctHidden = ((tEnd - pauseSec) / totalHaikuCycle) * 100.0
+            val pctEnd = (tEnd / totalHaikuCycle) * 100.0
+
+            val animName = "haiku_step_$hIdx"
+            if (i == 0) {
+                haikuKeyframes.append("""
+  @keyframes $animName {
+    0% { opacity: 0; transform: translate(-50%, -46%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctFadeIn)}% { opacity: 1; transform: translate(-50%, -50%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctFadeOut)}% { opacity: 1; transform: translate(-50%, -50%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctHidden)}% { opacity: 0; transform: translate(-50%, -54%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctEnd)}%, 100% { opacity: 0; transform: translate(-50%, -54%); }
+  }
+  .haiku-el-$hIdx {
+    animation: $animName ${String.format(java.util.Locale.US, "%.1f", totalHaikuCycle)}s infinite;
+  }
+""")
+            } else {
+                haikuKeyframes.append("""
+  @keyframes $animName {
+    0%, ${String.format(java.util.Locale.US, "%.2f", pctStart - 0.04)}% { opacity: 0; transform: translate(-50%, -46%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctStart)}% { opacity: 0; transform: translate(-50%, -46%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctFadeIn)}% { opacity: 1; transform: translate(-50%, -50%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctFadeOut)}% { opacity: 1; transform: translate(-50%, -50%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctHidden)}% { opacity: 0; transform: translate(-50%, -54%); }
+    ${String.format(java.util.Locale.US, "%.2f", pctEnd)}%, 100% { opacity: 0; transform: translate(-50%, -54%); }
+  }
+  .haiku-el-$hIdx {
+    animation: $animName ${String.format(java.util.Locale.US, "%.1f", totalHaikuCycle)}s infinite;
+  }
+""")
+            }
+            haikuItemsHtml.append("      <div class=\"haiku-item haiku-el-$hIdx\">${phrases[i]}</div>\n")
+        }
 
         // Редкий сюрреалистичный гость Чипльдука (раз в 3 минуты)
         val rareGuests = listOf("🛸", "(づ￣ ³￣)づ", "🫖", "🪐", "🦕", "(ツ)_/¯")
@@ -260,7 +294,7 @@ object StationMediaManager {
         // при соударении друг с другом — отскакивают, и жребием мутирует СТРОГО ОДНА!
         // Чистый аппаратный CSS — ноль JS, ноль белых экранов!
         // -------------------------------------------------------------------------
-        val totalSec = 45.0
+        val totalSec = 60.0
         val dt = 0.25
         val stepsCount = (totalSec / dt).toInt()
 
@@ -287,16 +321,16 @@ object StationMediaManager {
 
         val bodies = mutableListOf<SimBody>()
         val startPositions = listOf(
-            Pair(16.0 + rand.nextDouble() * 10.0, 18.0 + rand.nextDouble() * 10.0),
-            Pair(74.0 + rand.nextDouble() * 10.0, 18.0 + rand.nextDouble() * 10.0),
-            Pair(74.0 + rand.nextDouble() * 10.0, 72.0 + rand.nextDouble() * 10.0),
-            Pair(16.0 + rand.nextDouble() * 10.0, 72.0 + rand.nextDouble() * 10.0)
+            Pair(18.0 + rand.nextDouble() * 8.0, 20.0 + rand.nextDouble() * 8.0),
+            Pair(74.0 + rand.nextDouble() * 8.0, 20.0 + rand.nextDouble() * 8.0),
+            Pair(74.0 + rand.nextDouble() * 8.0, 72.0 + rand.nextDouble() * 8.0),
+            Pair(18.0 + rand.nextDouble() * 8.0, 72.0 + rand.nextDouble() * 8.0)
         )
 
         for (i in 0..3) {
             val ang = rand.nextDouble() * Math.PI * 2
-            val spd = 2.4 + rand.nextDouble() * 1.6
-            val rotSpd = (18.0 + rand.nextDouble() * 25.0) * (if (rand.nextBoolean()) 1 else -1)
+            val spd = 1.9 + rand.nextDouble() * 0.8 // спокойный дрейф
+            val rotSpd = (14.0 + rand.nextDouble() * 18.0) * (if (rand.nextBoolean()) 1 else -1)
             bodies.add(
                 SimBody(
                     id = i,
@@ -334,16 +368,17 @@ object StationMediaManager {
             }
 
             // 2. Проверка упругих столкновений между частицами (все 6 пар)
-            for (i in 0..2) {
+            for (i in 0..3) {
                 for (j in (i + 1)..3) {
                     val b1 = bodies[i]
                     val b2 = bodies[j]
                     val dx = b2.x - b1.x
                     val dy = (b2.y - b1.y) * ratioY
                     val dist = Math.sqrt(dx * dx + dy * dy)
-                    val minDist = radVw * 2.0 // соприкосновение
+                    val minDist = radVw * 2.1 // соприкосновение
 
-                    if (dist < minDist && (t - lastPairCollision[i][j]) > 1.3) {
+                    // Умеренная частота: соударения каждые 8-12 секунд
+                    if (dist < minDist && (t - lastPairCollision[i][j]) > 8.0) {
                         lastPairCollision[i][j] = t
                         lastPairCollision[j][i] = t
 
@@ -373,7 +408,7 @@ object StationMediaManager {
                         val victim = if (rand.nextBoolean()) i else j
                         val newG = glyphsPool[rand.nextInt(glyphsPool.size)]
                         val newC = pastelColors[rand.nextInt(pastelColors.size)]
-                        val newS = 44 + rand.nextInt(28)
+                        val newS = 46 + rand.nextInt(24)
                         bodyMutations[victim].add(MutationEvt(t, newG, newC, newS))
 
                         // Искра соударения
@@ -382,9 +417,9 @@ object StationMediaManager {
                 }
             }
 
-            // 3. Бесшовная интерполяция к начальным координатам в последние 3 секунды
-            if (t >= 42.0) {
-                val lambda = (t - 42.0) / 3.0
+            // 3. Бесшовная интерполяция к начальным координатам в последние 4 секунды
+            if (t >= 56.0) {
+                val lambda = (t - 56.0) / 4.0
                 for (i in 0..3) {
                     val b = bodies[i]
                     val (initX, initY, _) = initialStates[i]
@@ -615,92 +650,78 @@ $stagesHtml    </div>
 
 $cssKeyframes
 
-  /* Центральный минималистичный круг со случайной окантовкой */
+  /* Центральный диск — сцена для японского трехстишия */
   .center-stage {
     position: absolute;
-    top: 45%;
+    top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     pointer-events: none;
   }
 
   .pulse-disc {
-    width: 140px;
-    height: 140px;
+    width: 380px;
+    height: 380px;
     border-radius: 50%;
-    background: #000000;
-    border: 2px solid $activeBorderColor;
-    box-shadow: 0 0 16px ${activeBorderColor}44;
+    background: radial-gradient(circle, #16161D 0%, #0D0D12 70%, #050508 100%);
+    border: 2.5px solid $activeBorderColor;
+    box-shadow: 0 0 35px rgba($activeRgb, 0.4), inset 0 0 25px rgba($activeRgb, 0.2);
     display: flex;
     align-items: center;
     justify-content: center;
-    animation: breathPulse ${String.format(java.util.Locale.US, "%.1f", pulseSec)}s ease-in-out infinite alternate;
+    position: relative;
+    padding: 30px;
+    animation: discPulse ${String.format(java.util.Locale.US, "%.1f", pulseSec)}s ease-in-out infinite alternate;
   }
 
-  @keyframes breathPulse {
-    0% { transform: scale(0.92); }
-    100% { transform: scale(1.08); }
+  @keyframes discPulse {
+    0% { transform: scale(0.96); box-shadow: 0 0 25px rgba($activeRgb, 0.3); }
+    100% { transform: scale(1.04); box-shadow: 0 0 45px rgba($activeRgb, 0.5); }
   }
 
-  .favicon-img {
-    width: 64px;
-    height: 64px;
-    image-rendering: pixelated;
-    animation: slowSpin ${String.format(java.util.Locale.US, "%.1f", spinSec)}s linear infinite;
-  }
-
-  @keyframes slowSpin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate($spinDir); }
-  }
-
-  /* Парящие японские хокку без рамок прямо на черном фоне OLED */
-  .floating-quote {
+  .haiku-item {
     position: absolute;
-    max-width: 500px;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 310px;
+    max-height: 310px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
     font-size: 21px;
     font-weight: 400;
-    line-height: 1.6;
+    line-height: 1.65;
     color: $activeHaikuColor;
     font-style: italic;
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98);
     opacity: 0;
-    z-index: 25;
-    animation: haikuFade 780s infinite;
     pointer-events: none;
+    white-space: normal;
   }
 
-$quoteStyles
-
-  @keyframes haikuFade {
-    0% { opacity: 0; transform: translateY(8px); }
-    0.8% { opacity: 1; transform: translateY(0); }
-    15.8% { opacity: 1; transform: translateY(0); }
-    16.6% { opacity: 0; transform: translateY(-8px); }
-    100% { opacity: 0; }
-  }
+$haikuKeyframes
 </style>
 </head>
-<body>
+<body style="background:#000000 !important; margin:0; padding:0; overflow:hidden;">
 
-  <!-- Аппаратный CSS-слой 4 фигурок и вспышек столкновений -->
   <div id="css-layer">
 $cssFiguresHtml
 $sparksHtml  </div>
 
-  <!-- Редкий проплывающий гость Чипльдука (раз в 3 минуты на заднем плане) -->
   <div class="rare-guest">$activeRareGuest</div>
 
-  <!-- Центральный круг с официальным фавиконом Чипльдука (поверх фигурок) -->
+  <!-- Центральный круг с последовательно сменяющимися хокку (без наложений) -->
   <div class="center-stage">
     <div class="pulse-disc">
-      <img src="$FAVICON_B64" class="favicon-img" alt="4duk">
-    </div>
+$haikuItemsHtml    </div>
   </div>
-
-  <!-- Всплывающие случайные японские хокку -->
-$quotesHtml
 </body>
 </html>"""
     }

@@ -1,49 +1,421 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" style="background:#000000 !important; margin:0; padding:0; overflow:hidden;">
 <head>
 <meta charset="utf-8">
-<title>ЧипльДук — Радио с неограниченной безответственностью</title>
+<title>ЧипльДук</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: #000000;
+  html, body {
+    background: #000000 !important;
     color: #EEEEEE;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     overflow: hidden;
     width: 100vw;
     height: 100vh;
     user-select: none;
     position: relative;
+    margin: 0;
+    padding: 0;
+  }
+
+  #css-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .css-fig-box {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 90px;
+    height: 90px;
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-  }
-
-  /* Фоновое космическое свечение */
-  .space-glow {
-    position: absolute;
-    top: 45%;
-    left: 50%;
-    width: 900px;
-    height: 900px;
-    transform: translate(-50%, -50%);
-    background: radial-gradient(circle, rgba(255, 179, 0, 0.12) 0%, rgba(171, 71, 188, 0.08) 40%, rgba(30, 136, 229, 0.03) 65%, transparent 75%);
     pointer-events: none;
-    z-index: 1;
-    animation: glowShift 12s ease-in-out infinite alternate;
+    z-index: 10;
   }
 
-  @keyframes glowShift {
-    0% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.7; }
-    50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
-    100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.8; }
+  .glyph-stage {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    white-space: nowrap;
+    line-height: 1;
+    text-shadow: 0 0 14px rgba(0, 0, 0, 0.95);
+    user-select: none;
+    pointer-events: none;
   }
 
-  /* Центр системы: Пульсирующий и вращающийся круг с логотипом Чипльдука */
+  .spark-burst {
+    position: absolute;
+    font-size: 26px;
+    color: #FFF9C4;
+    text-shadow: 0 0 16px rgba(255, 215, 0, 0.9);
+    pointer-events: none;
+    z-index: 15;
+    opacity: 0;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .rare-guest {
+    position: absolute;
+    top: 38vh;
+    left: -140px;
+    font-size: 68px;
+    color: #E0E7FF;
+    opacity: 0.38;
+    pointer-events: none;
+    z-index: 5;
+    line-height: 1;
+    animation: guestCruise 180s linear infinite;
+  }
+
+  @keyframes guestCruise {
+    0% { transform: translateX(0vw) translateY(0vh) rotate(0deg); opacity: 0; }
+    1.0% { opacity: 0.40; }
+    14.0% { transform: translateX(115vw) translateY(6vh) rotate(15deg); opacity: 0.40; }
+    15.0% { opacity: 0; }
+    100% { opacity: 0; }
+  }
+
+
+  @keyframes fly_body_1 {
+    0.0% { transform: translate3d(20.6vw, 18.5vh, 0) rotate(321.4deg); }
+    1.7% { transform: translate3d(23.2vw, 18.3vh, 0) rotate(304.5deg); }
+    3.3% { transform: translate3d(25.8vw, 18.2vh, 0) rotate(287.7deg); }
+    5.0% { transform: translate3d(28.3vw, 18.1vh, 0) rotate(270.8deg); }
+    6.7% { transform: translate3d(30.9vw, 17.9vh, 0) rotate(253.9deg); }
+    8.3% { transform: translate3d(33.5vw, 17.8vh, 0) rotate(237.0deg); }
+    10.0% { transform: translate3d(36.1vw, 17.7vh, 0) rotate(220.1deg); }
+    11.7% { transform: translate3d(38.7vw, 17.5vh, 0) rotate(203.3deg); }
+    13.3% { transform: translate3d(41.2vw, 17.4vh, 0) rotate(186.4deg); }
+    15.0% { transform: translate3d(43.8vw, 17.3vh, 0) rotate(169.5deg); }
+    16.7% { transform: translate3d(46.4vw, 17.1vh, 0) rotate(152.6deg); }
+    18.3% { transform: translate3d(49.0vw, 17.0vh, 0) rotate(135.7deg); }
+    20.0% { transform: translate3d(51.5vw, 16.9vh, 0) rotate(118.9deg); }
+    21.7% { transform: translate3d(54.1vw, 16.7vh, 0) rotate(102.0deg); }
+    23.3% { transform: translate3d(56.7vw, 16.6vh, 0) rotate(85.1deg); }
+    25.0% { transform: translate3d(59.3vw, 16.4vh, 0) rotate(68.2deg); }
+    26.7% { transform: translate3d(61.9vw, 16.3vh, 0) rotate(51.4deg); }
+    28.3% { transform: translate3d(64.4vw, 16.2vh, 0) rotate(34.5deg); }
+    30.0% { transform: translate3d(67.0vw, 16.0vh, 0) rotate(17.6deg); }
+    31.7% { transform: translate3d(69.6vw, 15.9vh, 0) rotate(0.7deg); }
+    33.3% { transform: translate3d(72.2vw, 15.8vh, 0) rotate(-16.2deg); }
+    35.0% { transform: translate3d(74.7vw, 15.6vh, 0) rotate(-33.0deg); }
+    36.7% { transform: translate3d(77.3vw, 15.5vh, 0) rotate(-49.9deg); }
+    38.3% { transform: translate3d(79.9vw, 15.4vh, 0) rotate(-66.8deg); }
+    40.0% { transform: translate3d(82.5vw, 15.2vh, 0) rotate(-83.7deg); }
+    41.7% { transform: translate3d(85.1vw, 15.1vh, 0) rotate(-100.6deg); }
+    43.3% { transform: translate3d(87.6vw, 15.0vh, 0) rotate(-117.4deg); }
+    45.0% { transform: translate3d(89.8vw, 14.8vh, 0) rotate(-134.3deg); }
+    46.7% { transform: translate3d(87.2vw, 14.7vh, 0) rotate(-151.2deg); }
+    48.3% { transform: translate3d(84.6vw, 14.6vh, 0) rotate(-168.1deg); }
+    50.0% { transform: translate3d(82.1vw, 14.4vh, 0) rotate(-185.0deg); }
+    51.7% { transform: translate3d(79.5vw, 14.3vh, 0) rotate(-201.8deg); }
+    53.3% { transform: translate3d(76.9vw, 14.2vh, 0) rotate(-218.7deg); }
+    55.0% { transform: translate3d(74.3vw, 14.0vh, 0) rotate(-235.6deg); }
+    56.7% { transform: translate3d(71.8vw, 13.9vh, 0) rotate(-252.5deg); }
+    58.3% { transform: translate3d(69.2vw, 13.8vh, 0) rotate(-269.3deg); }
+    60.0% { transform: translate3d(66.6vw, 13.6vh, 0) rotate(-286.2deg); }
+    61.7% { transform: translate3d(64.0vw, 13.5vh, 0) rotate(-303.1deg); }
+    63.3% { transform: translate3d(61.4vw, 13.4vh, 0) rotate(-320.0deg); }
+    65.0% { transform: translate3d(58.9vw, 13.2vh, 0) rotate(-336.9deg); }
+    66.7% { transform: translate3d(56.3vw, 13.1vh, 0) rotate(-353.7deg); }
+    68.3% { transform: translate3d(53.7vw, 13.0vh, 0) rotate(-370.6deg); }
+    70.0% { transform: translate3d(51.1vw, 12.8vh, 0) rotate(-387.5deg); }
+    71.7% { transform: translate3d(48.6vw, 12.7vh, 0) rotate(-404.4deg); }
+    73.3% { transform: translate3d(46.0vw, 12.6vh, 0) rotate(-421.3deg); }
+    75.0% { transform: translate3d(43.4vw, 12.4vh, 0) rotate(-438.1deg); }
+    76.7% { transform: translate3d(40.8vw, 12.3vh, 0) rotate(-455.0deg); }
+    78.3% { transform: translate3d(38.3vw, 12.2vh, 0) rotate(-471.9deg); }
+    80.0% { transform: translate3d(35.7vw, 12.4vh, 0) rotate(-488.8deg); }
+    81.7% { transform: translate3d(33.1vw, 12.5vh, 0) rotate(-505.7deg); }
+    83.3% { transform: translate3d(30.5vw, 12.6vh, 0) rotate(-522.5deg); }
+    85.0% { transform: translate3d(27.9vw, 12.8vh, 0) rotate(-539.4deg); }
+    86.7% { transform: translate3d(25.4vw, 12.9vh, 0) rotate(-556.3deg); }
+    88.3% { transform: translate3d(22.8vw, 13.1vh, 0) rotate(-573.2deg); }
+    90.0% { transform: translate3d(20.2vw, 13.2vh, 0) rotate(-590.0deg); }
+    91.7% { transform: translate3d(17.8vw, 13.7vh, 0) rotate(-606.9deg); }
+    93.3% { transform: translate3d(16.0vw, 14.5vh, 0) rotate(-623.8deg); }
+    95.0% { transform: translate3d(15.0vw, 15.6vh, 0) rotate(-640.7deg); }
+    96.7% { transform: translate3d(14.8vw, 16.6vh, 0) rotate(-657.6deg); }
+    98.3% { transform: translate3d(15.3vw, 17.5vh, 0) rotate(-674.4deg); }
+    100.0% { transform: translate3d(16.1vw, 18.0vh, 0) rotate(-691.3deg); }
+    100.0% { transform: translate3d(16.1vw, 18.0vh, 0) rotate(-691.3deg); }
+  }
+  .fig-box-1 {
+    animation: fly_body_1 45.0s linear infinite;
+  }
+
+  @keyframes stage_body_1_1 {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    99.7% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    100.0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+
+  .stg-1-1 {
+    font-size: 44px;
+    color: #FDE68A;
+    animation: stage_body_1_1 45.0s infinite;
+  }
+
+  @keyframes fly_body_2 {
+    0.0% { transform: translate3d(81.7vw, 24.6vh, 0) rotate(139.8deg); }
+    1.7% { transform: translate3d(80.2vw, 25.3vh, 0) rotate(158.1deg); }
+    3.3% { transform: translate3d(78.7vw, 26.0vh, 0) rotate(176.3deg); }
+    5.0% { transform: translate3d(77.2vw, 26.7vh, 0) rotate(194.6deg); }
+    6.7% { transform: translate3d(75.7vw, 27.4vh, 0) rotate(212.8deg); }
+    8.3% { transform: translate3d(74.2vw, 28.1vh, 0) rotate(231.1deg); }
+    10.0% { transform: translate3d(72.6vw, 28.8vh, 0) rotate(249.3deg); }
+    11.7% { transform: translate3d(71.1vw, 29.5vh, 0) rotate(267.6deg); }
+    13.3% { transform: translate3d(69.6vw, 30.2vh, 0) rotate(285.9deg); }
+    15.0% { transform: translate3d(68.1vw, 30.9vh, 0) rotate(304.1deg); }
+    16.7% { transform: translate3d(66.6vw, 31.6vh, 0) rotate(322.4deg); }
+    18.3% { transform: translate3d(65.1vw, 32.3vh, 0) rotate(340.6deg); }
+    20.0% { transform: translate3d(63.6vw, 33.1vh, 0) rotate(358.9deg); }
+    21.7% { transform: translate3d(62.0vw, 33.8vh, 0) rotate(377.1deg); }
+    23.3% { transform: translate3d(60.5vw, 34.5vh, 0) rotate(395.4deg); }
+    25.0% { transform: translate3d(59.0vw, 35.2vh, 0) rotate(413.6deg); }
+    26.7% { transform: translate3d(57.5vw, 35.9vh, 0) rotate(431.9deg); }
+    28.3% { transform: translate3d(56.0vw, 36.6vh, 0) rotate(450.1deg); }
+    30.0% { transform: translate3d(54.5vw, 37.3vh, 0) rotate(468.4deg); }
+    31.7% { transform: translate3d(53.0vw, 38.0vh, 0) rotate(486.6deg); }
+    33.3% { transform: translate3d(51.4vw, 38.7vh, 0) rotate(504.9deg); }
+    35.0% { transform: translate3d(49.9vw, 39.4vh, 0) rotate(523.2deg); }
+    36.7% { transform: translate3d(48.4vw, 40.1vh, 0) rotate(541.4deg); }
+    38.3% { transform: translate3d(46.9vw, 40.8vh, 0) rotate(559.7deg); }
+    40.0% { transform: translate3d(45.4vw, 41.5vh, 0) rotate(577.9deg); }
+    41.7% { transform: translate3d(43.9vw, 42.2vh, 0) rotate(596.2deg); }
+    43.3% { transform: translate3d(42.3vw, 43.0vh, 0) rotate(614.4deg); }
+    45.0% { transform: translate3d(40.8vw, 43.7vh, 0) rotate(632.7deg); }
+    46.7% { transform: translate3d(39.3vw, 44.4vh, 0) rotate(650.9deg); }
+    48.3% { transform: translate3d(37.8vw, 45.1vh, 0) rotate(669.2deg); }
+    50.0% { transform: translate3d(36.3vw, 45.8vh, 0) rotate(687.4deg); }
+    51.7% { transform: translate3d(34.8vw, 46.5vh, 0) rotate(705.7deg); }
+    53.3% { transform: translate3d(33.3vw, 47.2vh, 0) rotate(723.9deg); }
+    55.0% { transform: translate3d(31.7vw, 47.9vh, 0) rotate(742.2deg); }
+    56.7% { transform: translate3d(30.2vw, 48.6vh, 0) rotate(760.4deg); }
+    58.3% { transform: translate3d(28.7vw, 49.3vh, 0) rotate(778.7deg); }
+    60.0% { transform: translate3d(27.2vw, 50.0vh, 0) rotate(797.0deg); }
+    61.7% { transform: translate3d(25.7vw, 50.7vh, 0) rotate(815.2deg); }
+    63.3% { transform: translate3d(24.2vw, 51.4vh, 0) rotate(833.5deg); }
+    65.0% { transform: translate3d(22.7vw, 52.1vh, 0) rotate(851.7deg); }
+    66.7% { transform: translate3d(21.1vw, 52.9vh, 0) rotate(870.0deg); }
+    68.3% { transform: translate3d(19.6vw, 53.6vh, 0) rotate(888.2deg); }
+    70.0% { transform: translate3d(18.1vw, 54.3vh, 0) rotate(906.5deg); }
+    71.7% { transform: translate3d(16.6vw, 55.0vh, 0) rotate(924.7deg); }
+    73.3% { transform: translate3d(15.1vw, 55.7vh, 0) rotate(943.0deg); }
+    75.0% { transform: translate3d(13.6vw, 56.4vh, 0) rotate(961.2deg); }
+    76.7% { transform: translate3d(12.1vw, 57.1vh, 0) rotate(979.5deg); }
+    78.3% { transform: translate3d(10.5vw, 57.8vh, 0) rotate(997.7deg); }
+    80.0% { transform: translate3d(11.2vw, 58.5vh, 0) rotate(1016.0deg); }
+    81.7% { transform: translate3d(12.7vw, 59.2vh, 0) rotate(1034.3deg); }
+    83.3% { transform: translate3d(14.2vw, 59.9vh, 0) rotate(1052.5deg); }
+    85.0% { transform: translate3d(15.8vw, 60.6vh, 0) rotate(1070.8deg); }
+    86.7% { transform: translate3d(17.3vw, 61.3vh, 0) rotate(1089.0deg); }
+    88.3% { transform: translate3d(18.8vw, 62.0vh, 0) rotate(1107.3deg); }
+    90.0% { transform: translate3d(20.3vw, 62.8vh, 0) rotate(1125.5deg); }
+    91.7% { transform: translate3d(25.7vw, 60.9vh, 0) rotate(1143.8deg); }
+    93.3% { transform: translate3d(35.9vw, 55.8vh, 0) rotate(1162.0deg); }
+    95.0% { transform: translate3d(48.3vw, 48.8vh, 0) rotate(1180.3deg); }
+    96.7% { transform: translate3d(60.3vw, 41.5vh, 0) rotate(1198.5deg); }
+    98.3% { transform: translate3d(69.9vw, 35.3vh, 0) rotate(1216.8deg); }
+    100.0% { transform: translate3d(76.4vw, 30.7vh, 0) rotate(1235.0deg); }
+    100.0% { transform: translate3d(76.4vw, 30.7vh, 0) rotate(1235.0deg); }
+  }
+  .fig-box-2 {
+    animation: fly_body_2 45.0s linear infinite;
+  }
+
+  @keyframes stage_body_2_1 {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    99.7% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    100.0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+
+  .stg-2-1 {
+    font-size: 68px;
+    color: #FDE68A;
+    animation: stage_body_2_1 45.0s infinite;
+  }
+
+  @keyframes fly_body_3 {
+    0.0% { transform: translate3d(76.6vw, 75.8vh, 0) rotate(264.9deg); }
+    1.7% { transform: translate3d(77.0vw, 77.4vh, 0) rotate(290.3deg); }
+    3.3% { transform: translate3d(77.5vw, 78.9vh, 0) rotate(315.7deg); }
+    5.0% { transform: translate3d(77.9vw, 80.5vh, 0) rotate(341.1deg); }
+    6.7% { transform: translate3d(78.3vw, 82.1vh, 0) rotate(366.5deg); }
+    8.3% { transform: translate3d(78.8vw, 83.7vh, 0) rotate(391.9deg); }
+    10.0% { transform: translate3d(79.2vw, 85.3vh, 0) rotate(417.3deg); }
+    11.7% { transform: translate3d(79.7vw, 85.3vh, 0) rotate(442.7deg); }
+    13.3% { transform: translate3d(80.1vw, 83.7vh, 0) rotate(468.1deg); }
+    15.0% { transform: translate3d(80.5vw, 82.1vh, 0) rotate(493.5deg); }
+    16.7% { transform: translate3d(81.0vw, 80.5vh, 0) rotate(518.9deg); }
+    18.3% { transform: translate3d(81.4vw, 79.0vh, 0) rotate(544.3deg); }
+    20.0% { transform: translate3d(81.9vw, 77.4vh, 0) rotate(569.7deg); }
+    21.7% { transform: translate3d(82.3vw, 75.8vh, 0) rotate(595.1deg); }
+    23.3% { transform: translate3d(82.8vw, 74.2vh, 0) rotate(620.5deg); }
+    25.0% { transform: translate3d(83.2vw, 72.6vh, 0) rotate(645.9deg); }
+    26.7% { transform: translate3d(83.6vw, 71.1vh, 0) rotate(671.3deg); }
+    28.3% { transform: translate3d(84.1vw, 69.5vh, 0) rotate(696.7deg); }
+    30.0% { transform: translate3d(84.5vw, 67.9vh, 0) rotate(722.1deg); }
+    31.7% { transform: translate3d(85.0vw, 66.3vh, 0) rotate(747.5deg); }
+    33.3% { transform: translate3d(85.4vw, 64.7vh, 0) rotate(772.9deg); }
+    35.0% { transform: translate3d(85.9vw, 63.2vh, 0) rotate(798.2deg); }
+    36.7% { transform: translate3d(86.3vw, 61.6vh, 0) rotate(823.6deg); }
+    38.3% { transform: translate3d(86.7vw, 60.0vh, 0) rotate(849.0deg); }
+    40.0% { transform: translate3d(87.2vw, 58.4vh, 0) rotate(874.4deg); }
+    41.7% { transform: translate3d(87.6vw, 56.8vh, 0) rotate(899.8deg); }
+    43.3% { transform: translate3d(88.1vw, 55.3vh, 0) rotate(925.2deg); }
+    45.0% { transform: translate3d(88.5vw, 53.7vh, 0) rotate(950.6deg); }
+    46.7% { transform: translate3d(89.0vw, 52.1vh, 0) rotate(976.0deg); }
+    48.3% { transform: translate3d(89.4vw, 50.5vh, 0) rotate(1001.4deg); }
+    50.0% { transform: translate3d(89.8vw, 48.9vh, 0) rotate(1026.8deg); }
+    51.7% { transform: translate3d(89.4vw, 47.4vh, 0) rotate(1052.2deg); }
+    53.3% { transform: translate3d(88.9vw, 45.8vh, 0) rotate(1077.6deg); }
+    55.0% { transform: translate3d(88.5vw, 44.2vh, 0) rotate(1103.0deg); }
+    56.7% { transform: translate3d(88.0vw, 42.6vh, 0) rotate(1128.4deg); }
+    58.3% { transform: translate3d(87.6vw, 41.0vh, 0) rotate(1153.8deg); }
+    60.0% { transform: translate3d(87.1vw, 39.5vh, 0) rotate(1179.2deg); }
+    61.7% { transform: translate3d(86.7vw, 37.9vh, 0) rotate(1204.6deg); }
+    63.3% { transform: translate3d(86.3vw, 36.3vh, 0) rotate(1230.0deg); }
+    65.0% { transform: translate3d(85.8vw, 34.7vh, 0) rotate(1255.4deg); }
+    66.7% { transform: translate3d(85.4vw, 33.1vh, 0) rotate(1280.8deg); }
+    68.3% { transform: translate3d(84.9vw, 31.6vh, 0) rotate(1306.2deg); }
+    70.0% { transform: translate3d(84.5vw, 30.0vh, 0) rotate(1331.6deg); }
+    71.7% { transform: translate3d(84.1vw, 28.4vh, 0) rotate(1357.0deg); }
+    73.3% { transform: translate3d(83.6vw, 26.8vh, 0) rotate(1382.4deg); }
+    75.0% { transform: translate3d(83.2vw, 25.2vh, 0) rotate(1407.8deg); }
+    76.7% { transform: translate3d(82.7vw, 23.7vh, 0) rotate(1433.2deg); }
+    78.3% { transform: translate3d(82.3vw, 22.1vh, 0) rotate(1458.6deg); }
+    80.0% { transform: translate3d(81.8vw, 20.5vh, 0) rotate(1484.0deg); }
+    81.7% { transform: translate3d(81.4vw, 18.9vh, 0) rotate(1509.4deg); }
+    83.3% { transform: translate3d(81.0vw, 17.3vh, 0) rotate(1534.8deg); }
+    85.0% { transform: translate3d(80.5vw, 15.8vh, 0) rotate(1560.2deg); }
+    86.7% { transform: translate3d(80.1vw, 14.2vh, 0) rotate(1585.6deg); }
+    88.3% { transform: translate3d(79.6vw, 12.6vh, 0) rotate(1611.0deg); }
+    90.0% { transform: translate3d(79.2vw, 13.3vh, 0) rotate(1636.4deg); }
+    91.7% { transform: translate3d(78.6vw, 18.8vh, 0) rotate(1661.8deg); }
+    93.3% { transform: translate3d(77.9vw, 29.2vh, 0) rotate(1687.2deg); }
+    95.0% { transform: translate3d(77.2vw, 41.9vh, 0) rotate(1712.6deg); }
+    96.7% { transform: translate3d(76.7vw, 54.1vh, 0) rotate(1738.0deg); }
+    98.3% { transform: translate3d(76.3vw, 63.8vh, 0) rotate(1763.4deg); }
+    100.0% { transform: translate3d(76.1vw, 70.5vh, 0) rotate(1788.8deg); }
+    100.0% { transform: translate3d(76.1vw, 70.5vh, 0) rotate(1788.8deg); }
+  }
+  .fig-box-3 {
+    animation: fly_body_3 45.0s linear infinite;
+  }
+
+  @keyframes stage_body_3_1 {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    99.7% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    100.0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+
+  .stg-3-1 {
+    font-size: 70px;
+    color: #E2E8F0;
+    animation: stage_body_3_1 45.0s infinite;
+  }
+
+  @keyframes fly_body_4 {
+    0.0% { transform: translate3d(16.5vw, 78.4vh, 0) rotate(154.2deg); }
+    1.7% { transform: translate3d(13.6vw, 78.3vh, 0) rotate(169.6deg); }
+    3.3% { transform: translate3d(10.7vw, 78.1vh, 0) rotate(185.0deg); }
+    5.0% { transform: translate3d(12.1vw, 77.9vh, 0) rotate(200.4deg); }
+    6.7% { transform: translate3d(15.0vw, 77.8vh, 0) rotate(215.8deg); }
+    8.3% { transform: translate3d(17.8vw, 77.6vh, 0) rotate(231.2deg); }
+    10.0% { transform: translate3d(20.7vw, 77.4vh, 0) rotate(246.6deg); }
+    11.7% { transform: translate3d(23.6vw, 77.2vh, 0) rotate(262.0deg); }
+    13.3% { transform: translate3d(26.5vw, 77.1vh, 0) rotate(277.4deg); }
+    15.0% { transform: translate3d(29.3vw, 76.9vh, 0) rotate(292.8deg); }
+    16.7% { transform: translate3d(32.2vw, 76.7vh, 0) rotate(308.2deg); }
+    18.3% { transform: translate3d(35.1vw, 76.6vh, 0) rotate(323.6deg); }
+    20.0% { transform: translate3d(37.9vw, 76.4vh, 0) rotate(339.0deg); }
+    21.7% { transform: translate3d(40.8vw, 76.2vh, 0) rotate(354.3deg); }
+    23.3% { transform: translate3d(43.7vw, 76.1vh, 0) rotate(369.7deg); }
+    25.0% { transform: translate3d(46.5vw, 75.9vh, 0) rotate(385.1deg); }
+    26.7% { transform: translate3d(49.4vw, 75.7vh, 0) rotate(400.5deg); }
+    28.3% { transform: translate3d(52.3vw, 75.6vh, 0) rotate(415.9deg); }
+    30.0% { transform: translate3d(55.1vw, 75.4vh, 0) rotate(431.3deg); }
+    31.7% { transform: translate3d(58.0vw, 75.2vh, 0) rotate(446.7deg); }
+    33.3% { transform: translate3d(60.9vw, 75.1vh, 0) rotate(462.1deg); }
+    35.0% { transform: translate3d(63.7vw, 74.9vh, 0) rotate(477.5deg); }
+    36.7% { transform: translate3d(66.6vw, 74.7vh, 0) rotate(492.9deg); }
+    38.3% { transform: translate3d(69.5vw, 74.6vh, 0) rotate(508.3deg); }
+    40.0% { transform: translate3d(72.4vw, 74.4vh, 0) rotate(523.7deg); }
+    41.7% { transform: translate3d(75.2vw, 74.2vh, 0) rotate(539.1deg); }
+    43.3% { transform: translate3d(78.1vw, 74.1vh, 0) rotate(554.5deg); }
+    45.0% { transform: translate3d(81.0vw, 73.9vh, 0) rotate(569.8deg); }
+    46.7% { transform: translate3d(83.8vw, 73.7vh, 0) rotate(585.2deg); }
+    48.3% { transform: translate3d(86.7vw, 73.6vh, 0) rotate(600.6deg); }
+    50.0% { transform: translate3d(89.6vw, 73.4vh, 0) rotate(616.0deg); }
+    51.7% { transform: translate3d(87.9vw, 73.2vh, 0) rotate(631.4deg); }
+    53.3% { transform: translate3d(85.0vw, 73.1vh, 0) rotate(646.8deg); }
+    55.0% { transform: translate3d(82.2vw, 72.9vh, 0) rotate(662.2deg); }
+    56.7% { transform: translate3d(79.3vw, 72.7vh, 0) rotate(677.6deg); }
+    58.3% { transform: translate3d(76.4vw, 72.6vh, 0) rotate(693.0deg); }
+    60.0% { transform: translate3d(73.5vw, 72.4vh, 0) rotate(708.4deg); }
+    61.7% { transform: translate3d(70.7vw, 72.2vh, 0) rotate(723.8deg); }
+    63.3% { transform: translate3d(67.8vw, 72.1vh, 0) rotate(739.2deg); }
+    65.0% { transform: translate3d(64.9vw, 71.9vh, 0) rotate(754.6deg); }
+    66.7% { transform: translate3d(62.1vw, 71.7vh, 0) rotate(769.9deg); }
+    68.3% { transform: translate3d(59.2vw, 71.6vh, 0) rotate(785.3deg); }
+    70.0% { transform: translate3d(56.3vw, 71.4vh, 0) rotate(800.7deg); }
+    71.7% { transform: translate3d(53.5vw, 71.2vh, 0) rotate(816.1deg); }
+    73.3% { transform: translate3d(50.6vw, 71.1vh, 0) rotate(831.5deg); }
+    75.0% { transform: translate3d(47.7vw, 70.9vh, 0) rotate(846.9deg); }
+    76.7% { transform: translate3d(44.9vw, 70.7vh, 0) rotate(862.3deg); }
+    78.3% { transform: translate3d(42.0vw, 70.6vh, 0) rotate(877.7deg); }
+    80.0% { transform: translate3d(39.1vw, 70.4vh, 0) rotate(893.1deg); }
+    81.7% { transform: translate3d(36.3vw, 70.2vh, 0) rotate(908.5deg); }
+    83.3% { transform: translate3d(33.4vw, 70.1vh, 0) rotate(923.9deg); }
+    85.0% { transform: translate3d(30.5vw, 69.9vh, 0) rotate(939.3deg); }
+    86.7% { transform: translate3d(27.6vw, 69.7vh, 0) rotate(954.7deg); }
+    88.3% { transform: translate3d(24.8vw, 69.6vh, 0) rotate(970.0deg); }
+    90.0% { transform: translate3d(21.9vw, 69.4vh, 0) rotate(985.4deg); }
+    91.7% { transform: translate3d(18.8vw, 69.8vh, 0) rotate(1000.8deg); }
+    93.3% { transform: translate3d(15.9vw, 71.0vh, 0) rotate(1016.2deg); }
+    95.0% { transform: translate3d(13.7vw, 72.7vh, 0) rotate(1031.6deg); }
+    96.7% { transform: translate3d(12.4vw, 74.4vh, 0) rotate(1047.0deg); }
+    98.3% { transform: translate3d(12.0vw, 75.9vh, 0) rotate(1062.4deg); }
+    100.0% { transform: translate3d(12.2vw, 77.0vh, 0) rotate(1077.8deg); }
+    100.0% { transform: translate3d(12.2vw, 77.0vh, 0) rotate(1077.8deg); }
+  }
+  .fig-box-4 {
+    animation: fly_body_4 45.0s linear infinite;
+  }
+
+  @keyframes stage_body_4_1 {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    99.7% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    100.0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    100% { opacity: 0; }
+  }
+
+  .stg-4-1 {
+    font-size: 52px;
+    color: #BAE6FD;
+    animation: stage_body_4_1 45.0s infinite;
+  }
+
+
   .center-stage {
     position: absolute;
-    top: 45%;
+    top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 20;
@@ -53,311 +425,133 @@
     pointer-events: none;
   }
 
-  /* Внешний пульсирующий неоновый круг */
   .pulse-disc {
-    width: 270px;
-    height: 270px;
+    width: 250px;
+    height: 250px;
     border-radius: 50%;
-    background: radial-gradient(circle, #1F1F28 0%, #121217 65%, #0A0A0D 100%);
-    border: 3px solid #FFB300;
-    box-shadow: 0 0 35px rgba(255, 179, 0, 0.55), 0 0 80px rgba(171, 71, 188, 0.35), inset 0 0 30px rgba(255, 179, 0, 0.2);
+    background: radial-gradient(circle, #1F1F28 0%, #121217 65%, #050508 100%);
+    border: 3.5px solid #E2E8F0;
+    box-shadow: 0 0 35px rgba(255, 204, 0, 0.45), inset 0 0 25px rgba(255, 204, 0, 0.2);
     display: flex;
     align-items: center;
     justify-content: center;
     position: relative;
-    animation: breathPulse 4.2s ease-in-out infinite alternate;
+    animation: discPulse 9.4s ease-in-out infinite alternate;
   }
 
-  @keyframes breathPulse {
-    0% {
-      transform: scale(0.92);
-      box-shadow: 0 0 25px rgba(255, 179, 0, 0.45), 0 0 60px rgba(171, 71, 188, 0.25), inset 0 0 20px rgba(255, 179, 0, 0.15);
-      border-color: #FFB300;
-    }
-    50% {
-      transform: scale(1.08);
-      box-shadow: 0 0 50px rgba(255, 179, 0, 0.8), 0 0 110px rgba(171, 71, 188, 0.55), inset 0 0 45px rgba(255, 179, 0, 0.35);
-      border-color: #FFA000;
-    }
-    100% {
-      transform: scale(0.95);
-      box-shadow: 0 0 30px rgba(255, 179, 0, 0.5), 0 0 75px rgba(171, 71, 188, 0.3), inset 0 0 25px rgba(255, 179, 0, 0.2);
-      border-color: #FF8F00;
-    }
+  @keyframes discPulse {
+    0% { transform: scale(0.94); }
+    100% { transform: scale(1.06); }
   }
 
-  /* Вращающийся контент логотипа */
-  .rotating-core {
-    width: 190px;
-    height: 190px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    animation: slowSpin 26s linear infinite;
+  .favicon-img {
+    width: 130px;
+    height: 130px;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: crisp-edges;
+    filter: drop-shadow(0 0 18px rgba(255, 204, 0, 0.65));
+    animation: slowSpin 34.3s linear infinite;
   }
 
   @keyframes slowSpin {
     from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+    to { transform: rotate(-360deg); }
   }
 
-  .core-brand {
-    font-size: 34px;
-    font-weight: 900;
-    letter-spacing: 2px;
-    background: linear-gradient(135deg, #FFF3E0 0%, #FFB300 50%, #FF6F00 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    text-shadow: 0 4px 20px rgba(255, 179, 0, 0.4);
-    margin-bottom: 2px;
-  }
-
-  .core-radio-badge {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 3px;
-    color: #E1BEE7;
-    background: rgba(171, 71, 188, 0.25);
-    border: 1px solid rgba(171, 71, 188, 0.5);
-    padding: 3px 12px;
-    border-radius: 20px;
-  }
-
-  /* Орбитальные кольца (контейнеры, вращающиеся с разной скоростью) */
-  .orbit {
+  .floating-quote {
     position: absolute;
-    top: 45%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 10;
-  }
-
-  /* Фигурка на орбите */
-  .figure {
-    position: absolute;
-    top: 50%;
-    left: 100%;
-    transform: translate(-50%, -50%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 36px;
-    filter: drop-shadow(0 4px 14px rgba(0,0,0,0.85));
-    will-change: transform;
-  }
-
-  /* Вращение орбит по часовой */
-  @keyframes orbitClockwise {
-    from { transform: translate(-50%, -50%) rotate(0deg); }
-    to { transform: translate(-50%, -50%) rotate(360deg); }
-  }
-
-  /* Вращение орбит против часовой */
-  @keyframes orbitCounter {
-    from { transform: translate(-50%, -50%) rotate(360deg); }
-    to { transform: translate(-50%, -50%) rotate(0deg); }
-  }
-
-  /* Собственное покачивание фигурки */
-  @keyframes tumbleA {
-    0% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
-    50% { transform: translate(-50%, -50%) rotate(25deg) scale(1.15); }
-    100% { transform: translate(-50%, -50%) rotate(-15deg) scale(0.9); }
-  }
-
-  @keyframes tumbleB {
-    0% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
-    50% { transform: translate(-50%, -50%) rotate(-30deg) scale(0.85); }
-    100% { transform: translate(-50%, -50%) rotate(20deg) scale(1.1); }
-  }
-
-  @keyframes tumbleC {
-    0% { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
-    100% { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
-  }
-
-  /* 12 независимых орбит со взаимно простыми периодами (постоянные обгоны) */
-  .o1 { width: 340px; height: 340px; animation: orbitClockwise 9.3s linear infinite; }
-  .o1 .figure { animation: tumbleA 3.1s ease-in-out infinite; font-size: 38px; }
-
-  .o2 { width: 420px; height: 420px; animation: orbitCounter 13.7s linear infinite; animation-delay: -3.4s; }
-  .o2 .figure { animation: tumbleB 4.2s ease-in-out infinite; font-size: 42px; }
-
-  .o3 { width: 490px; height: 490px; animation: orbitClockwise 16.9s linear infinite; animation-delay: -7.1s; }
-  .o3 .figure { animation: tumbleC 5.8s linear infinite; font-size: 36px; }
-
-  .o4 { width: 560px; height: 560px; animation: orbitCounter 21.3s linear infinite; animation-delay: -11.5s; }
-  .o4 .figure { animation: tumbleA 3.7s ease-in-out infinite; font-size: 44px; }
-
-  .o5 { width: 630px; height: 630px; animation: orbitClockwise 26.9s linear infinite; animation-delay: -5.8s; }
-  .o5 .figure { animation: tumbleB 4.9s ease-in-out infinite; font-size: 38px; }
-
-  .o6 { width: 700px; height: 700px; animation: orbitCounter 31.7s linear infinite; animation-delay: -14.2s; }
-  .o6 .figure { animation: tumbleC 6.3s linear infinite; font-size: 46px; }
-
-  .o7 { width: 770px; height: 770px; animation: orbitClockwise 37.1s linear infinite; animation-delay: -19.4s; }
-  .o7 .figure { animation: tumbleA 4.1s ease-in-out infinite; font-size: 40px; }
-
-  .o8 { width: 840px; height: 840px; animation: orbitCounter 43.3s linear infinite; animation-delay: -8.6s; }
-  .o8 .figure { animation: tumbleB 5.4s ease-in-out infinite; font-size: 44px; }
-
-  .o9 { width: 380px; height: 380px; animation: orbitCounter 11.1s linear infinite; animation-delay: -9.2s; }
-  .o9 .figure { animation: tumbleC 4.7s linear infinite; font-size: 34px; }
-
-  .o10 { width: 520px; height: 520px; animation: orbitClockwise 18.7s linear infinite; animation-delay: -15.3s; }
-  .o10 .figure { animation: tumbleA 3.4s ease-in-out infinite; font-size: 42px; }
-
-  .o11 { width: 660px; height: 660px; animation: orbitCounter 29.3s linear infinite; animation-delay: -21.1s; }
-  .o11 .figure { animation: tumbleB 6.1s ease-in-out infinite; font-size: 36px; }
-
-  .o12 { width: 800px; height: 800px; animation: orbitClockwise 39.7s linear infinite; animation-delay: -12.7s; }
-  .o12 .figure { animation: tumbleC 5.1s linear infinite; font-size: 48px; }
-
-  /* Нижняя карточка с сатирическими цитатами */
-  .bottom-card {
-    position: absolute;
-    bottom: 30px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 30;
-    max-width: 860px;
-    width: 90%;
-    background: rgba(18, 18, 24, 0.78);
-    border: 1px solid rgba(255, 179, 0, 0.25);
-    border-radius: 20px;
-    padding: 18px 32px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
-    text-align: center;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-
-  .badge-row {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    margin-bottom: 8px;
-  }
-
-  .live-pill {
-    background: #E53935;
-    color: #FFFFFF;
-    font-size: 11px;
-    font-weight: 900;
-    letter-spacing: 1.5px;
-    padding: 3px 10px;
-    border-radius: 6px;
-    box-shadow: 0 0 12px rgba(229, 57, 53, 0.55);
-  }
-
-  .station-name {
-    font-size: 13px;
-    font-weight: 700;
-    color: #FFB300;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-  }
-
-  /* Бегущие / плавно сменяющиеся сатирические цитаты */
-  .quote-container {
-    height: 48px;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .quote {
-    position: absolute;
-    width: 100%;
-    font-size: 18px;
-    font-weight: 500;
+    max-width: 500px;
+    font-size: 21px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: #BAE6FD;
     font-style: italic;
-    color: #FFE082;
-    text-shadow: 0 2px 8px rgba(0,0,0,0.9);
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98);
     opacity: 0;
-    transform: translateY(10px);
-    animation: quoteFade 60s infinite;
+    z-index: 25;
+    animation: haikuFade 780s infinite;
+    pointer-events: none;
   }
 
-  /* Временные смещения для 6 цитат по 10 секунд каждая (полный цикл 60s) */
-  .q1 { animation-delay: 0s; }
-  .q2 { animation-delay: 10s; }
-  .q3 { animation-delay: 20s; }
-  .q4 { animation-delay: 30s; }
-  .q5 { animation-delay: 40s; }
-  .q6 { animation-delay: 50s; }
 
-  @keyframes quoteFade {
-    0% { opacity: 0; transform: translateY(12px); }
-    2% { opacity: 1; transform: translateY(0); }
-    14% { opacity: 1; transform: translateY(0); }
-    16% { opacity: 0; transform: translateY(-12px); }
+  .q1 {
+    top: 34%;
+    left: 12%;
+    animation-delay: 0s;
+  }
+
+  .q2 {
+    top: 18%;
+    left: 25%;
+    animation-delay: 130s;
+  }
+
+  .q3 {
+    top: 11%;
+    left: 45%;
+    animation-delay: 260s;
+  }
+
+  .q4 {
+    top: 38%;
+    left: 7%;
+    animation-delay: 390s;
+  }
+
+  .q5 {
+    top: 47%;
+    left: 8%;
+    animation-delay: 520s;
+  }
+
+  .q6 {
+    top: 11%;
+    left: 19%;
+    animation-delay: 650s;
+  }
+
+
+  @keyframes haikuFade {
+    0% { opacity: 0; transform: translateY(8px); }
+    0.8% { opacity: 1; transform: translateY(0); }
+    15.8% { opacity: 1; transform: translateY(0); }
+    16.6% { opacity: 0; transform: translateY(-8px); }
     100% { opacity: 0; }
   }
 </style>
 </head>
-<body>
+<body style="background:#000000 !important; margin:0; padding:0; overflow:hidden;">
 
-  <!-- Космическое свечение фона -->
-  <div class="space-glow"></div>
+  <div id="css-layer">
+    <div class="css-fig-box fig-box-1">
+      <div class="glyph-stage stg-1-1">( ´ ▽ ` )</div>
+    </div>
+    <div class="css-fig-box fig-box-2">
+      <div class="glyph-stage stg-2-1">(ʘ言ʘ)</div>
+    </div>
+    <div class="css-fig-box fig-box-3">
+      <div class="glyph-stage stg-3-1">☆</div>
+    </div>
+    <div class="css-fig-box fig-box-4">
+      <div class="glyph-stage stg-4-1">🛸</div>
+    </div>
 
-  <!-- 12 хаотичных орбит с абсурдными фигурками -->
-  <!-- 1. Кот Бегемот с примусом -->
-  <div class="orbit o1"><div class="figure">🐱</div></div>
-  <!-- 2. Золотой летающий чайник -->
-  <div class="orbit o2"><div class="figure">🫖</div></div>
-  <!-- 3. Рыба в цилиндре -->
-  <div class="orbit o3"><div class="figure">🐟</div></div>
-  <!-- 4. Летающая тарелка -->
-  <div class="orbit o4"><div class="figure">🛸</div></div>
-  <!-- 5. Граммофон -->
-  <div class="orbit o5"><div class="figure">🎷</div></div>
-  <!-- 6. Будильник на ножках -->
-  <div class="orbit o6"><div class="figure">⏰</div></div>
-  <!-- 7. Улитка на ракете -->
-  <div class="orbit o7"><div class="figure">🐌</div></div>
-  <!-- 8. Пингвин на льдине -->
-  <div class="orbit o8"><div class="figure">🐧</div></div>
-  <!-- 9. Глазунья на сковороде -->
-  <div class="orbit o9"><div class="figure">🍳</div></div>
-  <!-- 10. Чашка горячего кофе -->
-  <div class="orbit o10"><div class="figure">☕</div></div>
-  <!-- 11. Шляпа-цилиндр -->
-  <div class="orbit o11"><div class="figure">🎩</div></div>
-  <!-- 12. Космический пончик -->
-  <div class="orbit o12"><div class="figure">🍩</div></div>
+  </div>
 
-  <!-- Центр системы: Крупный пульсирующий и вращающийся круг -->
+  <div class="rare-guest">🦕</div>
+
   <div class="center-stage">
     <div class="pulse-disc">
-      <div class="rotating-core">
-        <div class="core-brand">ЧИПЛЬДУК</div>
-        <div class="core-radio-badge">4DUK • LIVE</div>
-      </div>
+      <img src="data:image/x-icon;base64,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" class="favicon-img" alt="4duk">
     </div>
   </div>
 
-  <!-- Нижняя панель с сатирической классикой -->
-  <div class="bottom-card">
-    <div class="badge-row">
-      <span class="live-pill">В ЭФИРЕ</span>
-      <span class="station-name">Радио с неограниченной безответственностью</span>
-    </div>
-    <div class="quote-container">
-      <div class="quote q1">«Не шалю, никого не трогаю, починяю примус» — М. Булгаков</div>
-      <div class="quote q2">«Лёд тронулся, господа присяжные заседатели!» — И. Ильф, Е. Петров</div>
-      <div class="quote q3">«Юмор — инверсия здравого смысла. Улыбка разума» — С. Довлатов</div>
-      <div class="quote q4">«Осетрина бывает только одной свежести — первой, она же и последняя» — М. Булгаков</div>
-      <div class="quote q5">«Спасение утопающих — дело рук самих утопающих» — И. Ильф, Е. Петров</div>
-      <div class="quote q6">«Штуки любимые могут здесь быть» — Радио Чипльдук</div>
-    </div>
-  </div>
+  <div class="floating-quote q1">Вечерний колокол звенит.<br>Угасают заботы дня,<br>И сердце находит покой.<br>— Мацуо Басё</div>
+  <div class="floating-quote q2">Листья хурмы опадают.<br>И ветви тянутся к небу,<br>Словно пальцы сухие.<br>— Масаока Сики</div>
+  <div class="floating-quote q3">Первый снег на зеленых листьях.<br>Как хрупко это свидание<br>Осени с ранней зимой.<br>— Масаока Сики</div>
+  <div class="floating-quote q4">Кукушки печальный крик.<br>Вдали растаял в тумане<br>Остров одинокий.<br>— Мацуо Басё</div>
+  <div class="floating-quote q5">Пчела улетела прочь.<br>Но цветок все еще качается,<br>Помня ее объятья.<br>— Хаттори Рансэцу</div>
+  <div class="floating-quote q6">Первый гром весной!<br>Испуганно замер барсук<br>В теплой своей норе.<br>— Мукаи Кёрай</div>
 
 </body>
 </html>

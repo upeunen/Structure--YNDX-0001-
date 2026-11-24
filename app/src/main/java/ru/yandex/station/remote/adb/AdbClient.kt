@@ -135,9 +135,9 @@ class AdbClient(
                     return@withContext Result.failure(Exception("Устройство отклонило подключение ADB"))
                 }
 
-                // 2. Открытие shell:cat > remotePath
+                // 2. Открытие shell:stty -echo; cat > remotePath
                 val localId = 1
-                val cmdData = "shell:cat > $remotePath\u0000".toByteArray(StandardCharsets.UTF_8)
+                val cmdData = "shell:stty -echo 2>/dev/null; cat > $remotePath\u0000".toByteArray(StandardCharsets.UTF_8)
                 val openMsg = AdbProtocol.Message(
                     command = AdbProtocol.A_OPEN,
                     arg0 = localId,
@@ -167,9 +167,22 @@ class AdbClient(
                     )
                     wrteMsg.write(out)
 
-                    val ackMsg = AdbProtocol.Message.read(input)
-                    if (ackMsg.command != AdbProtocol.A_OKAY) {
-                        return@withContext Result.failure(Exception("Ошибка подтверждения записи блока"))
+                    while (true) {
+                        val packet = AdbProtocol.Message.read(input)
+                        when (packet.command) {
+                            AdbProtocol.A_OKAY -> break
+                            AdbProtocol.A_WRTE -> {
+                                val ackMsg = AdbProtocol.Message(
+                                    command = AdbProtocol.A_OKAY,
+                                    arg0 = localId,
+                                    arg1 = remoteId
+                                )
+                                ackMsg.write(out)
+                            }
+                            AdbProtocol.A_CLSE -> {
+                                return@withContext Result.failure(Exception("Устройство закрыло соединение до окончания передачи"))
+                            }
+                        }
                     }
                     offset = end
                 }

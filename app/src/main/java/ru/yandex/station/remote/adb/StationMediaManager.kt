@@ -262,13 +262,11 @@ object StationMediaManager {
             "#CBD5E1", "#99F6E4"
         )
 
-        val glyphsJson = glyphsPool.take(40).joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
-        val colorsJson = pastelColors.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
-
         // -------------------------------------------------------------------------
         // ВАРИАНТ А: «Генеративная физика упругих столкновений (2D Elastic Collisions)»
         // 4 частицы непрерывно летают, рикошетят от стен (без смены символа),
         // при соударении друг с другом — отскакивают, и жребием мутирует СТРОГО ОДНА!
+        // Чистый аппаратный CSS — ноль JS, ноль белых экранов!
         // -------------------------------------------------------------------------
         val totalSec = 45.0
         val dt = 0.25
@@ -694,9 +692,6 @@ $quoteStyles
 </head>
 <body>
 
-  <!-- Холст для честной динамической физики столкновений и мутаций (при активном JS) -->
-  <canvas id="c"></canvas>
-
   <!-- Аппаратный CSS-слой 4 фигурок и вспышек столкновений -->
   <div id="css-layer">
 $cssFiguresHtml
@@ -714,167 +709,6 @@ $sparksHtml  </div>
 
   <!-- Всплывающие случайные японские хокку -->
 $quotesHtml
-
-<script>
-(function() {
-  try {
-    var cvs = document.getElementById('c');
-    if (!cvs) return;
-    var ctx = cvs.getContext('2d');
-    if (!ctx) return;
-
-    // Скрываем CSS-фоллбэк, так как JS успешно запущен
-    var fb = document.getElementById('css-layer');
-    if (fb) fb.style.display = 'none';
-
-    var W = window.innerWidth || 1920;
-    var H = window.innerHeight || 1080;
-    cvs.width = W;
-    cvs.height = H;
-
-    window.addEventListener('resize', function() {
-      W = window.innerWidth || 1920;
-      H = window.innerHeight || 1080;
-      cvs.width = W;
-      cvs.height = H;
-    });
-
-    var glyphs = $glyphsJson;
-    var colors = $colorsJson;
-
-    function rnd(min, max) { return min + Math.random() * (max - min); }
-    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-
-    function Item(id) {
-      this.id = id;
-      this.size = Math.floor(rnd(42, 74));
-      this.radius = this.size * 0.65;
-      this.x = rnd(this.radius + 30, W - this.radius - 30);
-      this.y = rnd(this.radius + 30, H - this.radius - 30);
-      var speed = rnd(1.2, 2.6);
-      var dir = rnd(0, Math.PI * 2);
-      this.vx = Math.cos(dir) * speed;
-      this.vy = Math.sin(dir) * speed;
-      this.angle = rnd(0, Math.PI * 2);
-      this.vRot = rnd(0.004, 0.015) * (Math.random() < 0.5 ? 1 : -1);
-      this.glyph = pick(glyphs);
-      this.color = pick(colors);
-    }
-
-    Item.prototype.mutate = function() {
-      var nextG = pick(glyphs);
-      var tries = 0;
-      while (nextG === this.glyph && tries < 5) {
-        nextG = pick(glyphs);
-        tries++;
-      }
-      this.glyph = nextG;
-      this.color = pick(colors);
-      this.size = Math.floor(rnd(42, 74));
-      this.radius = this.size * 0.65;
-      // Случайное легкое обновление импульса
-      var curSpeed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
-      var newSpeed = Math.max(1.1, Math.min(3.2, curSpeed * rnd(0.85, 1.25)));
-      var curDir = Math.atan2(this.vy, this.vx) + rnd(-0.35, 0.35);
-      this.vx = Math.cos(curDir) * newSpeed;
-      this.vy = Math.sin(curDir) * newSpeed;
-      this.vRot = rnd(0.004, 0.015) * (Math.random() < 0.5 ? 1 : -1);
-    };
-
-    Item.prototype.update = function() {
-      this.x += this.vx;
-      this.y += this.vy;
-      this.angle += this.vRot;
-
-      var r = this.radius;
-      var hit = false;
-      if (this.x - r < 12) {
-        this.x = r + 12;
-        this.vx = Math.abs(this.vx);
-        hit = true;
-      } else if (this.x + r > W - 12) {
-        this.x = W - 12 - r;
-        this.vx = -Math.abs(this.vx);
-        hit = true;
-      }
-      if (this.y - r < 12) {
-        this.y = r + 12;
-        this.vy = Math.abs(this.vy);
-        hit = true;
-      } else if (this.y + r > H - 12) {
-        this.y = H - 12 - r;
-        this.vy = -Math.abs(this.vy);
-        hit = true;
-      }
-      // При ударе о стенку символ НЕ меняется!
-    };
-
-    Item.prototype.draw = function(c) {
-      c.save();
-      c.translate(this.x, this.y);
-      c.rotate(this.angle);
-      c.font = this.size + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      c.fillStyle = this.color;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(this.glyph, 0, 0);
-      c.restore();
-    };
-
-    var items = [new Item(0), new Item(1), new Item(2), new Item(3)];
-
-    function checkCollisions() {
-      for (var i = 0; i < items.length; i++) {
-        for (var j = i + 1; j < items.length; j++) {
-          var a = items[i];
-          var b = items[j];
-          var dx = b.x - a.x;
-          var dy = b.y - a.y;
-          var dist = Math.sqrt(dx * dx + dy * dy);
-          var minDist = a.radius + b.radius;
-          if (dist < minDist && dist > 0.01) {
-            var nx = dx / dist;
-            var ny = dy / dist;
-            var overlap = minDist - dist;
-            a.x -= nx * overlap * 0.5;
-            a.y -= ny * overlap * 0.5;
-            b.x += nx * overlap * 0.5;
-            b.y += ny * overlap * 0.5;
-
-            var kx = a.vx - b.vx;
-            var ky = a.vy - b.vy;
-            var p = 2 * (nx * kx + ny * ky) / 2;
-            a.vx -= p * nx;
-            a.vy -= p * ny;
-            b.vx += p * nx;
-            b.vy += p * ny;
-
-            // Мутирует СТРОГО ОДИН из столкнувшихся участников!
-            if (Math.random() < 0.5) {
-              a.mutate();
-            } else {
-              b.mutate();
-            }
-          }
-        }
-      }
-    }
-
-    function frame() {
-      ctx.clearRect(0, 0, W, H);
-      for (var i = 0; i < items.length; i++) {
-        items[i].update();
-      }
-      checkCollisions();
-      for (var i = 0; i < items.length; i++) {
-        items[i].draw(ctx);
-      }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-  } catch (e) {}
-})();
-</script>
 </body>
 </html>"""
     }

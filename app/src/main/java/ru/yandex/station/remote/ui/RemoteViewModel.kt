@@ -748,15 +748,28 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         executeCommand("input tap $x $y")
     }
 
+    private fun saveCurrentPlaybackState() {
+        val hash = activeSeriesHash
+        val index = activeSeriesIndex
+        val files = activeSeriesFiles
+        val pos = activePositionSec
+        if (!hash.isNullOrBlank() && index in files.indices && pos > 0L) {
+            val file = files[index]
+            historyRepo.savePlaybackProgress(hash, file.id, file.name, pos)
+        }
+    }
+
     fun launchYouTube() {
         vibrate(50)
+        saveCurrentPlaybackState()
         stopPlaybackMonitor()
         _uiState.value = _uiState.value.copy(isChiplPlaying = false)
-        executeCommand("am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity")
+        executeCommand("am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop com.softwinner.fireplayer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity")
     }
 
     fun launchAlice() {
         vibrate(50)
+        saveCurrentPlaybackState()
         stopPlaybackMonitor()
         stopChiplPlaybackMonitor()
         val previousTorrentHash = activeSeriesHash
@@ -770,12 +783,16 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             if (!previousTorrentHash.isNullOrBlank()) {
                 try { torrServerClient.deleteTorrent(previousTorrentHash) } catch (_: Exception) {}
             }
-            val cmd = "am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; input keyevent 86; input keyevent 3; (su 0 /system/bin/sh -c 'echo 3 > /proc/sys/vm/drop_caches') >/dev/null 2>&1 & am start -a android.intent.action.MAIN -c android.intent.category.HOME"
+            val cmd = "am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.videolan.vlc; am force-stop com.softwinner.fireplayer; am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; input keyevent 86; input keyevent 3; am start -a android.intent.action.MAIN -c android.intent.category.HOME; (su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1 &)"
             val result = adbClient.execute(cmd)
             if (result.isSuccess) {
                 _uiState.value = _uiState.value.copy(connectionStatus = StationConnectionStatus.CONNECTED)
             }
         }
+    }
+
+    fun mediaStop() {
+        stopCinemaAndReturnAlice(cleanMemory = true)
     }
 
     // ==========================================
@@ -835,6 +852,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         stopChiplPlaybackMonitor()
         chiplMonitorJob = viewModelScope.launch(Dispatchers.IO) {
             var missCount = 0
+            // Даем потоку время на первоначальное подключение и наполнение буфера
+            delay(6000)
             while (isActive) {
                 delay(4000)
                 if (!_uiState.value.isChiplPlaying) break
@@ -843,8 +862,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     missCount = 0
                 } else {
                     missCount++
-                    // Если плеер молчит более 8 секунд (2 проверки подряд), мягко восстанавливаем поток
-                    if (missCount >= 2 && _uiState.value.isChiplPlaying) {
+                    // Если плеер молчит более 16 секунд (4 проверки подряд), мягко восстанавливаем поток
+                    if (missCount >= 4 && _uiState.value.isChiplPlaying) {
                         missCount = 0
                         addLog("Радио 4duk: поток замолчал, сторож автоматически возобновляет воспроизведение...")
                         StationMediaManager.resumeChipl(adbClient, streamUrl)
@@ -898,6 +917,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
+        saveCurrentPlaybackState()
         stopPlaybackMonitor()
         bufferingJob?.cancel()
         val previousTorrentHash = activeSeriesHash
@@ -912,7 +932,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val textWithoutUrl = text.replace(extractedUrl, "").trim().trim('-', ':', '|', '—')
             val initialTitle = textWithoutUrl.takeIf { it.length >= 2 }
                 ?: fallbackYouTubeTitle(extractedUrl)
-            cmd = "am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -a android.intent.action.VIEW -d \"$extractedUrl\" -p org.smarttube.stable"
+            cmd = "echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.videolan.vlc; am force-stop com.softwinner.fireplayer; (sh /data/local/tmp/quasar_stop_music.sh >/dev/null 2>&1 &); svc power stayon true; input keyevent 224; am start -a android.intent.action.VIEW -d \"$extractedUrl\" -p org.smarttube.stable"
             historyItem = YouTubeItem(
                 id = "yt_" + System.currentTimeMillis(),
                 title = initialTitle,
@@ -921,7 +941,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             )
         } else {
             val escaped = text.replace("\"", "\\\"")
-            cmd = "am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -a android.intent.action.SEARCH -q \"$escaped\" -p org.smarttube.stable"
+            cmd = "echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.videolan.vlc; am force-stop com.softwinner.fireplayer; (sh /data/local/tmp/quasar_stop_music.sh >/dev/null 2>&1 &); svc power stayon true; input keyevent 224; am start -a android.intent.action.SEARCH -q \"$escaped\" -p org.smarttube.stable"
             historyItem = YouTubeItem(
                 id = "yt_" + System.currentTimeMillis(),
                 title = text,
@@ -979,10 +999,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openSmartTubeSection(section: String) {
         vibrate(35)
+        if (section != "menu" && section != "search") {
+            saveCurrentPlaybackState()
+        }
         val cmd = when (section) {
             "menu" -> "input keyevent 21"
             "search" -> "input keyevent 84"
-            else -> "am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
+            else -> "am force-stop org.videolan.vlc; am force-stop com.softwinner.fireplayer; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
         }
         val label = when (section) {
             "menu" -> "Боковое меню"
@@ -1304,7 +1327,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         val previousHash = activeSeriesHash
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                adbClient.execute("am force-stop com.android.htmlviewer; am force-stop org.smarttube.stable; input keyevent 127; input keyevent 86")
+                adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.smarttube.stable; input keyevent 127; input keyevent 86; (sh /data/local/tmp/quasar_stop_music.sh) >/dev/null 2>&1 &")
                 adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
                 if (!previousHash.isNullOrBlank() && previousHash != torrentHash) {
                     torrServerClient.deleteTorrent(previousHash)
@@ -1707,7 +1730,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
         // Запуск VLC плеера напрямую: для аудио передаем audio/*, для видео video/*
         val mimeType = if (file.isAudio) "audio/*" else "video/*"
-        val adbCmd = "(svc power stayon true; settings put secure screensaver_enabled 0; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; input keyevent 224) >/dev/null 2>&1 & " +
+        val adbCmd = "(svc power stayon true; echo 0 > /data/local/tmp/current_radio_active; settings put secure screensaver_enabled 0; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; input keyevent 224) >/dev/null 2>&1 & " +
             "am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"$mimeType\" $posExtra$cacheExtra"
         var adbResult = adbClient.execute(adbCmd)
 

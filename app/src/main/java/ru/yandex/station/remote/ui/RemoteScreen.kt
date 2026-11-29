@@ -222,7 +222,8 @@ fun RemoteScreen(
                 onPrevAudioTrack = { viewModel.previousAudioTrack() },
                 onSubtitles = { viewModel.toggleSubtitles() },
                 onBookmark = { viewModel.bookmarkCurrentMedia() },
-                onStop = { viewModel.stopCinemaAndReturnAlice(cleanMemory = true) }
+                onStop = { viewModel.stopCinemaAndReturnAlice(cleanMemory = true) },
+                onAliceHome = { viewModel.stopCinemaAndReturnAlice(cleanMemory = true) }
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -258,7 +259,8 @@ fun MediaPlaybackCard(
     onPrevAudioTrack: () -> Unit,
     onSubtitles: () -> Unit,
     onBookmark: () -> Unit,
-    onStop: (() -> Unit)? = null
+    onStop: (() -> Unit)? = null,
+    onAliceHome: (() -> Unit)? = null
 ) {
     val mins = playbackSec / 60
     val secs = playbackSec % 60
@@ -303,16 +305,22 @@ fun MediaPlaybackCard(
                                 modifier = Modifier.weight(1f)
                             )
                             if (onStop != null) {
-                                IconButton(
+                                FilledTonalButton(
                                     onClick = onStop,
-                                    modifier = Modifier.size(24.dp)
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = AccentRed.copy(alpha = 0.2f),
+                                        contentColor = AccentRed
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(26.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Остановить и очистить память",
-                                        tint = AccentRed,
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = Icons.Default.Stop,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
                                     )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Стоп", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -491,7 +499,7 @@ fun MediaPlaybackCard(
                     onClick = onPlayPause,
                     shape = CircleShape,
                     color = AccentYandex,
-                    modifier = Modifier.size(64.dp)
+                    modifier = Modifier.size(58.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -501,8 +509,31 @@ fun MediaPlaybackCard(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (isPlaying) "Пауза" else "Воспроизведение",
                             tint = Color.Black,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         )
+                    }
+                }
+
+                // Кнопка СТОП (квадрат со скруглением)
+                if (onStop != null) {
+                    Surface(
+                        onClick = onStop,
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, AccentRed.copy(alpha = 0.6f)),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Stop,
+                                contentDescription = "Остановить",
+                                tint = AccentRed,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
                 }
 
@@ -590,7 +621,7 @@ fun MediaPlaybackCard(
                 }
             }
 
-            // Быстрые кнопки: Субтитры и Закладка
+            // Быстрые кнопки: Субтитры, Закладка и Экран Алисы
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -610,6 +641,24 @@ fun MediaPlaybackCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("⭐ Закладка", fontSize = 11.sp, color = AccentYandex, maxLines = 1)
+                }
+                if (onAliceHome != null) {
+                    Button(
+                        onClick = onAliceHome,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceElevated),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Icon(
+                            Icons.Default.Home,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = AccentYandex
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Экран Алисы", fontSize = 11.sp, color = TextPrimary, maxLines = 1)
+                    }
                 }
             }
         }

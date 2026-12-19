@@ -12,7 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -469,7 +469,10 @@ fun CinemaScreen(
                         }
                     }
                 } else {
-                    items(filteredMovies) { movie ->
+                    itemsIndexed(
+                        items = filteredMovies,
+                        key = { index, movie -> "${movie.id}_${movie.magnetUrl.hashCode()}_$index" }
+                    ) { _, movie ->
                         CinemaMovieCard(
                             movie = movie,
                             onPlay = { viewModel.playMovieOnStation(movie) },
@@ -565,13 +568,13 @@ fun CinemaMovieCard(
                 )
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Удалить",
                         tint = TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

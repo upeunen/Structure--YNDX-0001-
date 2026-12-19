@@ -30,9 +30,10 @@ class TorrServerClient(
 
     // Пробуждение торрента в движке TorrServer
     suspend fun wakeTorrent(torrentHash: String): Boolean = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
         try {
             val url = URL("$baseUrl/api/torrents/$torrentHash/wake")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 3000
                 readTimeout = 3000
@@ -40,14 +41,17 @@ class TorrServerClient(
             conn.responseCode in 200..299
         } catch (_: Exception) {
             false
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 
     // Запуск предварительной буферизации файла
     suspend fun preloadFile(torrentHash: String, fileId: Int): Boolean = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
         try {
             val url = URL("$baseUrl/api/torrents/$torrentHash/files/$fileId/preload")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 3000
                 readTimeout = 3000
@@ -55,6 +59,8 @@ class TorrServerClient(
             conn.responseCode in 200..299
         } catch (_: Exception) {
             false
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 
@@ -314,13 +320,15 @@ class TorrServerClient(
     }
 
     data class ActiveTorrentStats(
+        val hash: String = "",
         val title: String,
         val fileName: String,
         val statString: String,
         val downloadSpeedBytes: Long,
         val activePeers: Int,
         val totalPeers: Int,
-        val preloadedBytes: Long
+        val preloadedBytes: Long,
+        val torrentSizeBytes: Long = 0L
     )
 
     suspend fun getActiveTorrentStats(): ActiveTorrentStats? = withContext(Dispatchers.IO) {
@@ -346,7 +354,9 @@ class TorrServerClient(
                 }
             }
             val obj = workingObj ?: return@withContext null
+            val hash = obj.optString("hash").ifBlank { obj.optString("Hash") }.lowercase()
             val title = obj.optString("name").ifBlank { obj.optString("title") }
+            val torrentSizeBytes = obj.optLong("torrent_size", 0L)
             val viewedArr = obj.optJSONArray("viewed_files")
             val activeFileIdx = if (viewedArr != null && viewedArr.length() > 0) viewedArr.optInt(0, -1) else -1
             var fileName = title
@@ -361,13 +371,15 @@ class TorrServerClient(
                 }
             }
             ActiveTorrentStats(
+                hash = hash,
                 title = title,
                 fileName = fileName,
                 statString = obj.optString("stat_string"),
                 downloadSpeedBytes = obj.optLong("download_speed", 0L),
                 activePeers = obj.optInt("active_peers", 0),
                 totalPeers = obj.optInt("total_peers", 0),
-                preloadedBytes = obj.optLong("preloaded_bytes", 0L)
+                preloadedBytes = obj.optLong("preloaded_bytes", 0L),
+                torrentSizeBytes = torrentSizeBytes
             )
         } catch (_: Exception) {
             null

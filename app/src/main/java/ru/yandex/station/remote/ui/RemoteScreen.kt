@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -578,7 +579,7 @@ fun MediaPlaybackCard(
                     onClick = onVolumeDown
                 )
                 CircleActionButton(
-                    icon = Icons.Default.VolumeOff,
+                    icon = Icons.AutoMirrored.Filled.VolumeOff,
                     label = "Без звука",
                     onClick = onVolumeMute
                 )

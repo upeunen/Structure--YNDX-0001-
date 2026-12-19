@@ -59,9 +59,11 @@ class YouTubeHistoryRepository(context: Context) {
         prefs.edit().putString(KEY_HISTORY, jsonArray.toString()).apply()
     }
 
-    fun removeFromHistory(id: String) {
+    fun removeFromHistory(id: String, urlOrQuery: String? = null) {
         val current = getHistory().toMutableList()
-        current.removeAll { it.id == id }
+        current.removeAll {
+            it.id == id || (!urlOrQuery.isNullOrBlank() && it.urlOrQuery.equals(urlOrQuery, ignoreCase = true))
+        }
         val jsonArray = JSONArray()
         for (it in current) {
             val obj = JSONObject().apply {
@@ -73,7 +75,7 @@ class YouTubeHistoryRepository(context: Context) {
             }
             jsonArray.put(obj)
         }
-        prefs.edit().putString(KEY_HISTORY, jsonArray.toString()).apply()
+        prefs.edit().putString(KEY_HISTORY, jsonArray.toString()).commit()
     }
 
     fun clearHistory() {

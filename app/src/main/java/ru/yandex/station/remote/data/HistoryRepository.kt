@@ -8,6 +8,8 @@ import org.json.JSONObject
 class HistoryRepository(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("yandex_station_cinema_history", Context.MODE_PRIVATE)
+    private val cacheLock = Any()
+    private val listCache = mutableMapOf<String, List<MovieItem>>()
 
     companion object {
         private const val KEY_HISTORY = "history_list"
@@ -51,13 +53,33 @@ class HistoryRepository(context: Context) {
             id.startsWith("search_help_")
     }
 
+    private fun extractBtihHash(magnetOrId: String): String? {
+        if (magnetOrId.isBlank()) return null
+        val match = Regex("xt=urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})", RegexOption.IGNORE_CASE).find(magnetOrId)
+        if (match != null) return match.groupValues[1].lowercase()
+        if (magnetOrId.startsWith("remote_") || magnetOrId.startsWith("torrent_")) {
+            val suffix = magnetOrId.substringAfter('_').lowercase()
+            if (suffix.length == 40 || suffix.length == 32) return suffix
+        }
+        return null
+    }
+
+    private fun isSameMovie(a: MovieItem, b: MovieItem): Boolean {
+        if (a.id.isNotBlank() && a.id == b.id) return true
+        if (a.magnetUrl.isNotBlank() && a.magnetUrl.equals(b.magnetUrl, ignoreCase = true)) return true
+        val hashA = extractBtihHash(a.magnetUrl) ?: extractBtihHash(a.id)
+        val hashB = extractBtihHash(b.magnetUrl) ?: extractBtihHash(b.id)
+        if (hashA != null && hashB != null && hashA == hashB) return true
+        return false
+    }
+
     fun getHistory(): List<MovieItem> {
         return readList(KEY_HISTORY).filterNot { isLegacyCurated(it.id) }
     }
 
     fun addToHistory(movie: MovieItem) {
         val current = getHistory().toMutableList()
-        current.removeAll { it.id == movie.id || it.magnetUrl == movie.magnetUrl }
+        current.removeAll { isSameMovie(it, movie) }
         current.add(0, movie)
         if (current.size > 50) {
             current.removeAt(current.size - 1)
@@ -68,7 +90,13 @@ class HistoryRepository(context: Context) {
     fun removeFromHistory(movieId: String) {
         val current = getHistory().toMutableList()
         current.removeAll { it.id == movieId }
-        saveList(KEY_HISTORY, current)
+        saveList(KEY_HISTORY, current, commitNow = true)
+    }
+
+    fun removeFromHistory(movie: MovieItem) {
+        val current = getHistory().toMutableList()
+        current.removeAll { isSameMovie(it, movie) }
+        saveList(KEY_HISTORY, current, commitNow = true)
     }
 
     fun getFavorites(): List<MovieItem> {
@@ -81,7 +109,7 @@ class HistoryRepository(context: Context) {
 
     fun addToWatchLater(movie: MovieItem) {
         val current = getWatchLater().toMutableList()
-        current.removeAll { it.id == movie.id || it.magnetUrl == movie.magnetUrl }
+        current.removeAll { isSameMovie(it, movie) }
         current.add(0, movie.copy(category = "Смотреть позже"))
         if (current.size > 100) current.removeAt(current.size - 1)
         saveList(KEY_WATCH_LATER, current)
@@ -90,7 +118,13 @@ class HistoryRepository(context: Context) {
     fun removeFromWatchLater(movieId: String) {
         val current = getWatchLater().toMutableList()
         current.removeAll { it.id == movieId }
-        saveList(KEY_WATCH_LATER, current)
+        saveList(KEY_WATCH_LATER, current, commitNow = true)
+    }
+
+    fun removeFromWatchLater(movie: MovieItem) {
+        val current = getWatchLater().toMutableList()
+        current.removeAll { isSameMovie(it, movie) }
+        saveList(KEY_WATCH_LATER, current, commitNow = true)
     }
 
     fun isFavorite(movieId: String): Boolean {
@@ -99,7 +133,7 @@ class HistoryRepository(context: Context) {
 
     fun addToFavorites(movie: MovieItem) {
         val current = getFavorites().toMutableList()
-        current.removeAll { it.id == movie.id || (it.magnetUrl.isNotBlank() && it.magnetUrl == movie.magnetUrl) }
+        current.removeAll { isSameMovie(it, movie) }
         current.add(0, movie.copy(isFavorite = true, category = "Закладки"))
         if (current.size > 100) current.removeAt(current.size - 1)
         saveList(KEY_FAVORITES, current)
@@ -108,7 +142,13 @@ class HistoryRepository(context: Context) {
     fun removeFromFavorites(movieId: String) {
         val current = getFavorites().toMutableList()
         current.removeAll { it.id == movieId }
-        saveList(KEY_FAVORITES, current)
+        saveList(KEY_FAVORITES, current, commitNow = true)
+    }
+
+    fun removeFromFavorites(movie: MovieItem) {
+        val current = getFavorites().toMutableList()
+        current.removeAll { isSameMovie(it, movie) }
+        saveList(KEY_FAVORITES, current, commitNow = true)
     }
 
     fun toggleFavorite(movie: MovieItem): Boolean {
@@ -126,50 +166,60 @@ class HistoryRepository(context: Context) {
     }
 
     private fun readList(key: String): List<MovieItem> {
-        val jsonString = prefs.getString(key, null) ?: return emptyList()
-        return try {
-            val jsonArray = JSONArray(jsonString)
-            val list = mutableListOf<MovieItem>()
-            for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                list.add(
-                    MovieItem(
-                        id = obj.getString("id"),
-                        title = obj.getString("title"),
-                        year = obj.optString("year", ""),
-                        quality = obj.optString("quality", "1080p"),
-                        size = obj.optString("size", ""),
-                        seeds = obj.optInt("seeds", 0),
-                        magnetUrl = obj.getString("magnetUrl"),
-                        category = obj.optString("category", "История"),
-                        description = obj.optString("description", ""),
-                        isFavorite = obj.optBoolean("isFavorite", false)
+        synchronized(cacheLock) {
+            listCache[key]?.let { return it }
+            val jsonString = prefs.getString(key, null) ?: return emptyList<MovieItem>().also { listCache[key] = it }
+            val parsed = try {
+                val jsonArray = JSONArray(jsonString)
+                val list = mutableListOf<MovieItem>()
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    list.add(
+                        MovieItem(
+                            id = obj.getString("id"),
+                            title = obj.getString("title"),
+                            year = obj.optString("year", ""),
+                            quality = obj.optString("quality", "1080p"),
+                            size = obj.optString("size", ""),
+                            seeds = obj.optInt("seeds", 0),
+                            magnetUrl = obj.getString("magnetUrl"),
+                            category = obj.optString("category", "История"),
+                            description = obj.optString("description", ""),
+                            isFavorite = obj.optBoolean("isFavorite", false)
+                        )
                     )
-                )
+                }
+                list
+            } catch (_: Exception) {
+                emptyList()
             }
-            list
-        } catch (_: Exception) {
-            emptyList()
+            listCache[key] = parsed
+            return parsed
         }
     }
 
-    private fun saveList(key: String, list: List<MovieItem>) {
-        val array = JSONArray()
-        for (item in list) {
-            val obj = JSONObject().apply {
-                put("id", item.id)
-                put("title", item.title)
-                put("year", item.year)
-                put("quality", item.quality)
-                put("size", item.size)
-                put("seeds", item.seeds)
-                put("magnetUrl", item.magnetUrl)
-                put("category", item.category)
-                put("description", item.description)
-                put("isFavorite", item.isFavorite)
+    private fun saveList(key: String, list: List<MovieItem>, commitNow: Boolean = false) {
+        val snapshot = list.toList()
+        synchronized(cacheLock) {
+            listCache[key] = snapshot
+            val array = JSONArray()
+            for (item in snapshot) {
+                val obj = JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("year", item.year)
+                    put("quality", item.quality)
+                    put("size", item.size)
+                    put("seeds", item.seeds)
+                    put("magnetUrl", item.magnetUrl)
+                    put("category", item.category)
+                    put("description", item.description)
+                    put("isFavorite", item.isFavorite)
+                }
+                array.put(obj)
             }
-            array.put(obj)
+            val editor = prefs.edit().putString(key, array.toString())
+            if (commitNow) editor.commit() else editor.apply()
         }
-        prefs.edit().putString(key, array.toString()).apply()
     }
 }

@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity() {
                         )
 
                         if (showSettings) {
+                            val debugLogs by viewModel.debugLogs.collectAsState()
                             SettingsDialog(
                                 currentIp = uiState.ip,
                                 currentPort = uiState.port,
@@ -317,7 +318,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleVoiceBeep = { viewModel.setVoiceBeepEnabled(it) },
                                 onSelectVoiceBeepStyle = { viewModel.setVoiceBeepStyle(it) },
                                 onTestVoiceBeep = { viewModel.testVoiceBeep() },
-                                debugLogs = uiState.debugLogs,
+                                debugLogs = debugLogs,
                                 onTestConnection = { viewModel.checkConnection() },
                                 onCleanMemory = { viewModel.cleanStationMemory() },
                                 onClearLogs = { viewModel.clearLogs() },

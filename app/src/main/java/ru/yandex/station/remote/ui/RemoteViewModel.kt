@@ -76,7 +76,6 @@ data class RemoteUiState(
     val pendingPeerRetry: PendingPeerRetry? = null,
     val bufferingStatus: BufferingStatus = BufferingStatus(),
     val torrServerLiveStats: TorrServerClient.ActiveTorrentStats? = null,
-    val debugLogs: List<String> = emptyList(),
     // Витрина онлайн-кинотеатра и подборки
     val movieSections: List<MovieSection> = emptyList(),
     val isMovieCatalogLoading: Boolean = false,
@@ -125,6 +124,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<RemoteUiState> = _uiState.asStateFlow()
 
+    // Вынесенный поток журнала: добавление логов не вызывает перерисовку всех экранов
+    private val _debugLogs = MutableStateFlow<List<String>>(emptyList())
+    val debugLogs: StateFlow<List<String>> = _debugLogs.asStateFlow()
+    private val logTimeFormat = ThreadLocal.withInitial {
+        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+    }
+
     private var showcaseEnrichmentJob: kotlinx.coroutines.Job? = null
 
     private var adbClient = AdbClient(_uiState.value.ip, _uiState.value.port)
@@ -158,6 +164,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var targetBufferBytes: Long = 10 * 1024 * 1024L // 10 МБ по умолчанию
     private var heartbeatJob: kotlinx.coroutines.Job? = null
     private var manualCheckJob: kotlinx.coroutines.Job? = null
+    // Хэши раздач, вручную удалённых из истории — не подтягивать их обратно, пока та же раздача играет
+    private val dismissedHistoryHashes = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var lastSyncedActiveHash: String? = null
     private val refreshMutex = Mutex()
     @Volatile
     private var isAppInForeground: Boolean = true
@@ -293,6 +302,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val liveStats = torrServerClient.getActiveTorrentStats()
+        if (liveStats != null) {
+            syncActiveTorrentToHistory(liveStats)
+        } else {
+            lastSyncedActiveHash = null
+        }
         var stillPlaying = _uiState.value.activeMoviePlaying
         if (stillPlaying != null && liveStats == null) {
             val psRes = adbClient.execute("ps | grep -i vlc")
@@ -405,15 +419,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addLog(message: String) {
-        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-            .format(java.util.Date())
+        val time = logTimeFormat.get()?.format(java.util.Date()) ?: ""
         val line = "[$time] $message"
-        val updated = (_uiState.value.debugLogs + line).takeLast(100)
-        _uiState.value = _uiState.value.copy(debugLogs = updated)
+        val updated = (_debugLogs.value + line).takeLast(100)
+        _debugLogs.value = updated
     }
 
     fun clearLogs() {
-        _uiState.value = _uiState.value.copy(debugLogs = emptyList())
+        _debugLogs.value = emptyList()
     }
 
     fun setActiveTab(tab: RemoteTab) {
@@ -764,7 +777,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         saveCurrentPlaybackState()
         stopPlaybackMonitor()
         _uiState.value = _uiState.value.copy(isChiplPlaying = false)
-        executeCommand("am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop com.softwinner.fireplayer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity")
+        executeCommand("echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop com.softwinner.fireplayer; am force-stop org.videolan.vlc; svc power stayon true; input keyevent 224; am start -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity")
     }
 
     fun launchAlice() {
@@ -783,7 +796,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             if (!previousTorrentHash.isNullOrBlank()) {
                 try { torrServerClient.deleteTorrent(previousTorrentHash) } catch (_: Exception) {}
             }
-            val cmd = "am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.videolan.vlc; am force-stop com.softwinner.fireplayer; am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; input keyevent 86; input keyevent 3; am start -a android.intent.action.MAIN -c android.intent.category.HOME; (su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1 &)"
+            val cmd = "echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.videolan.vlc; am force-stop com.softwinner.fireplayer; am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; input keyevent 86; input keyevent 3; am start -a android.intent.action.MAIN -c android.intent.category.HOME; (su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1 &)"
             val result = adbClient.execute(cmd)
             if (result.isSuccess) {
                 _uiState.value = _uiState.value.copy(connectionStatus = StationConnectionStatus.CONNECTED)
@@ -1194,16 +1207,63 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
 
-            // Если это ссылка на раздачу с RuTracker (из браузера / «Смотреть позже»), скачиваем и запускаем с авторизацией
-            val topicId = Regex("[?&]t=(\\d+)").find(targetMovie.magnetUrl)?.groupValues?.get(1)?.toLongOrNull()
-            if (topicId != null && (targetMovie.magnetUrl.contains("dl.php") || targetMovie.magnetUrl.contains("viewtopic.php") || targetMovie.magnetUrl.contains("rutracker", ignoreCase = true))) {
-                playRuTrackerTopic(topicId, targetMovie.title)
+            // Если это сохраненный топик RuTracker (из Витрины или браузера), скачиваем и запускаем с авторизацией
+            val directTopicId = if (targetMovie.magnetUrl.startsWith("rutracker_topic_")) {
+                targetMovie.magnetUrl.removePrefix("rutracker_topic_").toLongOrNull()
+            } else {
+                null
+            }
+            val urlTopicId = Regex("[?&]t=(\\d+)").find(targetMovie.magnetUrl)?.groupValues?.get(1)?.toLongOrNull()
+            val topicId = directTopicId ?: if (
+                urlTopicId != null &&
+                (targetMovie.magnetUrl.contains("dl.php") ||
+                    targetMovie.magnetUrl.contains("viewtopic.php") ||
+                    targetMovie.magnetUrl.contains("rutracker", ignoreCase = true))
+            ) {
+                urlTopicId
+            } else {
+                null
+            }
+            if (topicId != null) {
+                val baseFromUrl = if (targetMovie.magnetUrl.startsWith("http", ignoreCase = true)) {
+                    targetMovie.magnetUrl
+                } else {
+                    null
+                }
+                playRuTrackerTopic(topicId, targetMovie.title, baseFromUrl)
                 return@launch
             }
 
+            // Если у фильма из встроенного каталога нет magnet-ссылки, ищем раздачу автоматически
+            val effectiveMovie = if (targetMovie.magnetUrl.isBlank()) {
+                _uiState.value = _uiState.value.copy(
+                    cinemaStatusMessage = "Поиск раздачи для «${targetMovie.title}»...",
+                    lastMessage = "Поиск раздачи для «${targetMovie.title}»..."
+                )
+                val releases = TorrentSearchService.searchReleases(
+                    movieTitle = targetMovie.title,
+                    originalTitle = "",
+                    year = targetMovie.year
+                )
+                val bestRelease = releases.firstOrNull { it.magnetUrl.isNotBlank() }
+                if (bestRelease == null) {
+                    val errMsg = "Для «${targetMovie.title}» не найдена ссылка на раздачу"
+                    _uiState.value = _uiState.value.copy(
+                        isCinemaLoading = false,
+                        cinemaStatusMessage = errMsg,
+                        lastMessage = errMsg
+                    )
+                    return@launch
+                }
+                val resolvedMagnet = RuTrackerCollections.appendDefaultTrackers(bestRelease.magnetUrl)
+                targetMovie.copy(magnetUrl = resolvedMagnet)
+            } else {
+                targetMovie
+            }
+
             // 1. Отправляем в TorrServer Silo на Станции
-            addLog("addTorrent: ${targetMovie.title}")
-            val addResult = torrServerClient.addTorrent(targetMovie.magnetUrl, targetMovie.title)
+            addLog("addTorrent: ${effectiveMovie.title}")
+            val addResult = torrServerClient.addTorrent(effectiveMovie.magnetUrl, effectiveMovie.title)
             val torrentHash = addResult.getOrNull()
 
             if (torrentHash.isNullOrBlank()) {
@@ -1219,7 +1279,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             }
             addLog("addTorrent OK: hash=$torrentHash")
 
-            prepareAndPlayTorrent(torrentHash, targetMovie)
+            prepareAndPlayTorrent(torrentHash, effectiveMovie)
         }
     }
 
@@ -1323,6 +1383,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     // Единый умный пайплайн: ожидание списка файлов -> выбор серии (если их несколько) -> реальная буферизация -> запуск плеера
     private suspend fun prepareAndPlayTorrent(torrentHash: String, movie: MovieItem) {
+        if (torrentHash.isNotBlank()) {
+            dismissedHistoryHashes.remove(torrentHash.lowercase())
+        }
         // Мгновенная остановка радио/старого фильма, очистка памяти/диска
         val previousHash = activeSeriesHash
         viewModelScope.launch(Dispatchers.IO) {
@@ -1522,7 +1585,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 (file.sizeBytes / bytesPerSec).coerceIn(45L, 3600L)
             } else 0L
 
-            while (true) {
+            while (isActive) {
                 delay(5000)
                 checks++
                 val session = readVlcSession()
@@ -1667,24 +1730,48 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             cinemaStatusMessage = "Буферизация «${file.name}»..."
         )
 
+        torrServerClient.wakeTorrent(torrentHash)
         torrServerClient.preloadFile(torrentHash, file.id)
 
         bufferingJob = viewModelScope.launch {
             val startTime = System.currentTimeMillis()
+            var lastKeepAliveTime = startTime
+            var lastCacheResetRecoveryTime = 0L
+            var maxFilledSeen = 0L
+            var nearFullZeroSpeedSince = 0L
             var warningShown = false
 
             while (isActive) {
+                val currentTargetBytes = if (file.isAudio) actualTargetBytes else targetBufferBytes
                 val filled = torrServerClient.getCacheFilled(torrentHash)
                 val liveStats = torrServerClient.getActiveTorrentStats()
+                val now = System.currentTimeMillis()
 
-                val elapsed = System.currentTimeMillis() - startTime
+                if (filled > maxFilledSeen) {
+                    maxFilledSeen = filled
+                }
+
+                // TorrServer Silo усыпляет сессию и очищает RAM-кэш через 60с без активности,
+                // поэтому поддерживаем сессию активной каждые 15с и восстанавливаем при сбросе кэша в 0
+                val cacheDroppedToZero = maxFilledSeen > 512 * 1024L && filled == 0L && (now - lastCacheResetRecoveryTime > 3000L)
+                if (cacheDroppedToZero || (now - lastKeepAliveTime > 15000L)) {
+                    lastKeepAliveTime = now
+                    if (cacheDroppedToZero) {
+                        lastCacheResetRecoveryTime = now
+                        addLog("Кэш торрента сбросился на 0 (было $maxFilledSeen байт), перезапуск preload...")
+                    }
+                    torrServerClient.wakeTorrent(torrentHash)
+                    torrServerClient.preloadFile(torrentHash, file.id)
+                }
+
+                val elapsed = now - startTime
                 // Если прошло более 22 секунд, буфер еще не набран и пользователь еще не подтверждал продолжение
-                if (elapsed > 22000L && filled < actualTargetBytes && !userRequestedContinue && !warningShown) {
+                if (elapsed > 22000L && filled < currentTargetBytes && !userRequestedContinue && !warningShown) {
                     warningShown = true
                     _uiState.value = _uiState.value.copy(
                         bufferingStatus = _uiState.value.bufferingStatus.copy(
                             currentBytes = filled,
-                            targetBytes = actualTargetBytes,
+                            targetBytes = currentTargetBytes,
                             downloadSpeedBytes = liveStats?.downloadSpeedBytes ?: 0L,
                             activePeers = liveStats?.activePeers ?: 0,
                             totalPeers = liveStats?.totalPeers ?: 0,
@@ -1695,7 +1782,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.value = _uiState.value.copy(
                         bufferingStatus = _uiState.value.bufferingStatus.copy(
                             currentBytes = filled,
-                            targetBytes = actualTargetBytes,
+                            targetBytes = currentTargetBytes,
                             downloadSpeedBytes = liveStats?.downloadSpeedBytes ?: 0L,
                             activePeers = liveStats?.activePeers ?: 0,
                             totalPeers = liveStats?.totalPeers ?: 0,
@@ -1704,8 +1791,16 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
-                if (filled >= actualTargetBytes) {
-                    addLog("Буфер успешно набран: $filled байт (цель: $actualTargetBytes байт)")
+                val speed = liveStats?.downloadSpeedBytes ?: 0L
+                val isNearFull = filled >= (currentTargetBytes * 0.98).toLong()
+                if (isNearFull && speed == 0L) {
+                    if (nearFullZeroSpeedSince == 0L) nearFullZeroSpeedSince = now
+                } else {
+                    nearFullZeroSpeedSince = 0L
+                }
+
+                if (filled >= currentTargetBytes || (nearFullZeroSpeedSince > 0L && now - nearFullZeroSpeedSince >= 2000L)) {
+                    addLog("Буфер успешно набран: $filled байт (цель: $currentTargetBytes байт)")
                     break
                 }
 
@@ -2047,25 +2142,84 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun extractHashAny(movie: MovieItem): String? {
+        val fromMagnet = torrServerClient.extractHashFromMagnet(movie.magnetUrl)
+        if (!fromMagnet.isNullOrBlank()) return fromMagnet.lowercase()
+        if (movie.id.startsWith("remote_") || movie.id.startsWith("torrent_")) {
+            val suffix = movie.id.substringAfter('_').lowercase()
+            if (suffix.length == 40 || suffix.length == 32) return suffix
+        }
+        return null
+    }
+
+    private fun formatTorrentSize(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+        return if (gb >= 1.0) {
+            String.format(java.util.Locale.US, "%.2f ГБ", gb)
+        } else {
+            val mb = bytes / (1024.0 * 1024.0)
+            String.format(java.util.Locale.US, "%.0f МБ", mb)
+        }
+    }
+
+    // Если раздача запущена на Станции (например, с другого смартфона) — автоматически подтягиваем её в историю
+    private fun syncActiveTorrentToHistory(liveStats: TorrServerClient.ActiveTorrentStats) {
+        val hash = liveStats.hash.trim().lowercase()
+        if (hash.isBlank()) return
+        lastSyncedActiveHash = hash
+        if (dismissedHistoryHashes.contains(hash)) return
+
+        val currentHistory = historyRepo.getHistory()
+        val alreadyExists = currentHistory.any { existing ->
+            extractHashAny(existing) == hash
+        }
+        if (alreadyExists) return
+
+        val title = liveStats.title.ifBlank { liveStats.fileName }.ifBlank { "Раздача со Станции" }
+        val desc = liveStats.fileName
+            .takeIf { it.isNotBlank() && it != title }
+            ?.let { "Запущено на Станции • $it" }
+            ?: "Запущено на Станции"
+        val item = MovieItem(
+            id = "remote_$hash",
+            title = title,
+            quality = "HD",
+            size = formatTorrentSize(liveStats.torrentSizeBytes),
+            seeds = liveStats.totalPeers.coerceAtLeast(0),
+            magnetUrl = "magnet:?xt=urn:btih:$hash",
+            category = "История",
+            description = desc
+        )
+        historyRepo.addToHistory(item)
+        addLog("Подтянута активная раздача со Станции в историю: $title")
+        if (_uiState.value.selectedCinemaCategory == "🕒 История") {
+            _uiState.value = _uiState.value.copy(
+                cinemaMovies = historyRepo.getHistory()
+            )
+        }
+    }
+
     fun removeMovie(movie: MovieItem) {
         vibrate(25)
         when (_uiState.value.selectedCinemaCategory) {
             "⭐ Закладки" -> {
-                historyRepo.removeFromFavorites(movie.id)
+                historyRepo.removeFromFavorites(movie)
                 _uiState.value = _uiState.value.copy(
                     cinemaMovies = historyRepo.getFavorites(),
                     lastMessage = "Удалено из закладок: ${movie.title}"
                 )
             }
             "📌 Смотреть позже" -> {
-                historyRepo.removeFromWatchLater(movie.id)
+                historyRepo.removeFromWatchLater(movie)
                 _uiState.value = _uiState.value.copy(
                     cinemaMovies = historyRepo.getWatchLater(),
                     lastMessage = "Удалено из «Смотреть позже»: ${movie.title}"
                 )
             }
             else -> {
-                historyRepo.removeFromHistory(movie.id)
+                extractHashAny(movie)?.let { dismissedHistoryHashes.add(it) }
+                historyRepo.removeFromHistory(movie)
                 _uiState.value = _uiState.value.copy(
                     cinemaMovies = historyRepo.getHistory(),
                     lastMessage = "Удалено из истории: ${movie.title}"
@@ -2076,7 +2230,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeYouTubeHistoryItem(id: String) {
         vibrate(25)
-        youtubeHistoryRepo.removeFromHistory(id)
+        val urlOrQuery = _uiState.value.youtubeHistory.firstOrNull { it.id == id }?.urlOrQuery
+        youtubeHistoryRepo.removeFromHistory(id, urlOrQuery)
         _uiState.value = _uiState.value.copy(
             youtubeHistory = youtubeHistoryRepo.getHistory(),
             lastMessage = "Запись удалена из списка"
@@ -2405,15 +2560,26 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value = _uiState.value.copy(movieSections = updatedCustom)
     }
 
-    fun playRuTrackerTopic(topicId: Long, title: String) {
-        val baseUrl = prefs.lastRutrackerUrl.ifBlank { RuTrackerScraper.DEFAULT_BASE_URL }
+    fun playRuTrackerTopic(topicId: Long, title: String, preferredBaseUrl: String? = null) {
+        val baseUrl = preferredBaseUrl?.takeIf { it.isNotBlank() }
+            ?: prefs.lastRutrackerUrl.ifBlank { RuTrackerScraper.DEFAULT_BASE_URL }
         val cleanBase = RuTrackerScraper.getCleanBaseUrl(baseUrl)
         val dlUrl = "$cleanBase/dl.php?t=$topicId"
-        val cookies = prefs.rutrackerCookies
-        val ua = prefs.rutrackerUserAgent
+        val fallbackCookies = prefs.rutrackerCookies
+        val ua = prefs.rutrackerUserAgent.ifBlank {
+            try {
+                android.webkit.WebSettings.getDefaultUserAgent(getApplication())
+            } catch (_: Exception) {
+                "Mozilla/5.0"
+            }
+        }
 
         viewModelScope.launch {
-            showMessage("Загрузка раздачи «$title» с RuTracker...")
+            _uiState.value = _uiState.value.copy(
+                isCinemaLoading = true,
+                cinemaStatusMessage = "Загрузка раздачи «$title» с RuTracker...",
+                lastMessage = "Загрузка раздачи «$title» с RuTracker..."
+            )
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
                     var currentUrl = dlUrl
@@ -2422,6 +2588,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     var bytes = ByteArray(0)
 
                     for (step in 0..5) {
+                        val liveCookies = try {
+                            android.webkit.CookieManager.getInstance().getCookie(currentUrl).orEmpty()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                        val cookies = liveCookies.ifBlank { fallbackCookies }
                         val conn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
                             requestMethod = "GET"
                             connectTimeout = 10000
@@ -2431,22 +2603,30 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                             if (currentReferer.isNotBlank()) setRequestProperty("Referer", currentReferer)
                             if (ua.isNotBlank()) setRequestProperty("User-Agent", ua)
                         }
-                        responseCode = conn.responseCode
-                        if (responseCode in 300..399) {
-                            val location = conn.getHeaderField("Location")
+                        try {
+                            responseCode = conn.responseCode
+                            if (responseCode in 300..399) {
+                                val location = conn.getHeaderField("Location")
+                                if (location.isNullOrBlank()) break
+                                currentReferer = currentUrl
+                                currentUrl = java.net.URL(java.net.URL(currentUrl), location).toString()
+                                continue
+                            }
+                            if (responseCode in 200..299) {
+                                bytes = conn.inputStream.use { it.readBytes() }
+                            }
+                            break
+                        } finally {
                             conn.disconnect()
-                            if (location.isNullOrBlank()) break
-                            currentReferer = currentUrl
-                            currentUrl = java.net.URL(java.net.URL(currentUrl), location).toString()
-                            continue
                         }
-                        bytes = conn.inputStream.use { it.readBytes() }
-                        conn.disconnect()
-                        break
                     }
 
                     if (responseCode in 200..299 && bytes.isNotEmpty() && bytes.firstOrNull() == 'd'.code.toByte()) {
                         Result.success(bytes)
+                    } else if (responseCode in 200..299) {
+                        Result.failure(Exception("Требуется авторизация на RuTracker"))
+                    } else if (responseCode == 403) {
+                        Result.failure(Exception("Защита RuTracker/Cloudflare (код 403). Откройте «RuTracker» и обновите страницу"))
                     } else {
                         Result.failure(Exception("Не удалось скачать торрент (код $responseCode)"))
                     }
@@ -2459,7 +2639,229 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 val cleanName = title.take(50).ifBlank { "RuTracker_$topicId" }
                 uploadTorrentFileAndPlay(bytes, "$cleanName.torrent")
             }.onFailure { err ->
-                showMessage("Ошибка: ${err.message}. Попробуйте открыть тему в браузере")
+                _uiState.value = _uiState.value.copy(
+                    isCinemaLoading = true,
+                    cinemaStatusMessage = "Загрузка раздачи «$title» через браузер...",
+                    lastMessage = "Обход защиты сайта для «$title»..."
+                )
+                val webResult = fetchRuTrackerTopicViaWebView(cleanBase, topicId, ua)
+                when (webResult) {
+                    is WebViewTopicResult.Magnet -> {
+                        val enriched = RuTrackerCollections.appendDefaultTrackers(webResult.magnetUrl)
+                        val movieItem = MovieItem(
+                            id = "rt_wv_" + topicId,
+                            title = title.ifBlank { "Фильм с RuTracker" },
+                            quality = "HD",
+                            size = "Торрент",
+                            seeds = 100,
+                            magnetUrl = enriched,
+                            category = "RuTracker",
+                            description = "Запуск с RuTracker"
+                        )
+                        playMovieOnStation(movieItem)
+                    }
+                    is WebViewTopicResult.TorrentBytes -> {
+                        val cleanName = title.take(50).ifBlank { "RuTracker_$topicId" }
+                        uploadTorrentFileAndPlay(webResult.bytes, "$cleanName.torrent")
+                    }
+                    is WebViewTopicResult.NeedLogin, null -> {
+                        val parsedYear = Regex("""\b(19\d\d|20\d\d)\b""").find(title)?.value.orEmpty()
+                        val mainPart = title.substringBefore('(').substringBefore('[').trim()
+                        val ruTitle = mainPart.substringBefore('/').trim().ifBlank { title.take(40) }
+                        val origTitle = mainPart.substringAfter('/', "").trim()
+
+                        _uiState.value = _uiState.value.copy(
+                            isCinemaLoading = true,
+                            cinemaStatusMessage = "RuTracker недоступен, ищем «$ruTitle» на зеркалах...",
+                            lastMessage = "Поиск раздачи для «$ruTitle»..."
+                        )
+                        val fallbackReleases = TorrentSearchService.searchReleases(
+                            movieTitle = ruTitle,
+                            originalTitle = origTitle,
+                            year = parsedYear
+                        )
+                        val best = fallbackReleases.firstOrNull { it.magnetUrl.isNotBlank() }
+                        if (best != null) {
+                            val enriched = RuTrackerCollections.appendDefaultTrackers(best.magnetUrl)
+                            val movieItem = MovieItem(
+                                id = "rt_fb_" + topicId,
+                                title = title.ifBlank { best.title },
+                                year = parsedYear,
+                                quality = best.size.ifBlank { "HD" },
+                                size = best.size,
+                                seeds = best.seeds,
+                                magnetUrl = enriched,
+                                category = "RuTracker",
+                                description = best.title
+                            )
+                            playMovieOnStation(movieItem)
+                        } else {
+                            val errMsg = if (webResult is WebViewTopicResult.NeedLogin) {
+                                "Войдите в RuTracker в разделе «RuTracker», чтобы запускать эту раздачу"
+                            } else {
+                                "Ошибка: ${err.message}. Попробуйте открыть тему в браузере"
+                            }
+                            _uiState.value = _uiState.value.copy(
+                                isCinemaLoading = false,
+                                cinemaStatusMessage = errMsg,
+                                lastMessage = errMsg
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private sealed class WebViewTopicResult {
+        data class Magnet(val magnetUrl: String) : WebViewTopicResult()
+        data class TorrentBytes(val bytes: ByteArray) : WebViewTopicResult()
+        object NeedLogin : WebViewTopicResult()
+    }
+
+    private suspend fun fetchRuTrackerTopicViaWebView(
+        cleanBase: String,
+        topicId: Long,
+        userAgent: String
+    ): WebViewTopicResult? = kotlinx.coroutines.withTimeoutOrNull(18_000L) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+                val webView = android.webkit.WebView(getApplication())
+
+                fun finish(res: WebViewTopicResult?) {
+                    if (finished.compareAndSet(false, true)) {
+                        try {
+                            android.webkit.CookieManager.getInstance().flush()
+                            val freshCookies = android.webkit.CookieManager.getInstance().getCookie(cleanBase)
+                            if (!freshCookies.isNullOrBlank()) {
+                                prefs.rutrackerCookies = freshCookies
+                            }
+                        } catch (_: Exception) {}
+                        webView.post {
+                            try {
+                                webView.stopLoading()
+                                webView.destroy()
+                            } catch (_: Exception) {}
+                        }
+                        if (cont.isActive) cont.resume(res) {}
+                    }
+                }
+
+                cont.invokeOnCancellation {
+                    if (finished.compareAndSet(false, true)) {
+                        webView.post {
+                            try {
+                                webView.stopLoading()
+                                webView.destroy()
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+
+                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+
+                webView.settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    loadsImagesAutomatically = false
+                    if (userAgent.isNotBlank()) {
+                        userAgentString = userAgent
+                    }
+                }
+
+                webView.addJavascriptInterface(
+                    object {
+                        @android.webkit.JavascriptInterface
+                        fun onMagnet(magnet: String) {
+                            if (magnet.startsWith("magnet:", ignoreCase = true)) {
+                                finish(WebViewTopicResult.Magnet(magnet))
+                            }
+                        }
+
+                        @android.webkit.JavascriptInterface
+                        fun onTorrentBase64(b64: String) {
+                            try {
+                                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                                if (bytes.isNotEmpty() && bytes.firstOrNull() == 'd'.code.toByte()) {
+                                    finish(WebViewTopicResult.TorrentBytes(bytes))
+                                } else {
+                                    finish(null)
+                                }
+                            } catch (_: Exception) {
+                                finish(null)
+                            }
+                        }
+
+                        @android.webkit.JavascriptInterface
+                        fun onFail(reason: String) {
+                            if (reason == "LOGIN") {
+                                finish(WebViewTopicResult.NeedLogin)
+                            } else {
+                                finish(null)
+                            }
+                        }
+                    },
+                    "_pultBridge"
+                )
+
+                val dlUrl = "$cleanBase/dl.php?t=$topicId"
+                val topicUrl = "$cleanBase/viewtopic.php?t=$topicId"
+
+                webView.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                        if (finished.get()) return
+                        val js = """
+                            (function() {
+                                try {
+                                    var mag = document.querySelector('a.magnet-link, a[href^="magnet:"]');
+                                    if (mag && mag.href) {
+                                        window._pultBridge.onMagnet(mag.href);
+                                        return;
+                                    }
+                                    var title = (document.title || '').toLowerCase();
+                                    if (title.indexOf('just a moment') !== -1 ||
+                                        title.indexOf('один момент') !== -1 ||
+                                        title.indexOf('cloudflare') !== -1 ||
+                                        document.getElementById('challenge-form') ||
+                                        document.getElementById('cf-spinner-please-wait')) {
+                                        return;
+                                    }
+                                    if (document.querySelector('input[name="login_username"]') && !document.querySelector('a[href*="dl.php"]')) {
+                                        window._pultBridge.onFail('LOGIN');
+                                        return;
+                                    }
+                                    if (!window._pultFetchStarted) {
+                                        window._pultFetchStarted = true;
+                                        fetch('$dlUrl', { credentials: 'include' })
+                                            .then(function(r) { return r.arrayBuffer(); })
+                                            .then(function(buf) {
+                                                var bytes = new Uint8Array(buf);
+                                                if (bytes.length > 0 && bytes[0] === 100) {
+                                                    var bin = '';
+                                                    for (var i = 0; i < bytes.length; i++) {
+                                                        bin += String.fromCharCode(bytes[i]);
+                                                    }
+                                                    window._pultBridge.onTorrentBase64(btoa(bin));
+                                                } else {
+                                                    window._pultBridge.onFail('NOT_TORRENT');
+                                                }
+                                            })
+                                            .catch(function(e) {
+                                                window._pultBridge.onFail(String(e));
+                                            });
+                                    }
+                                } catch (e) {
+                                    window._pultBridge.onFail(String(e));
+                                }
+                            })();
+                        """.trimIndent()
+                        view?.evaluateJavascript(js, null)
+                    }
+                }
+
+                webView.loadUrl(topicUrl)
             }
         }
     }

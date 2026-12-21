@@ -153,7 +153,7 @@ fun BufferingDialog(
 
                             // Прогресс-бар
                             LinearProgressIndicator(
-                                progress = progress,
+                                progress = { progress },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(8.dp),

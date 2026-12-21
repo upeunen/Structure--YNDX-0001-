@@ -744,17 +744,30 @@ $haikuItemsHtml    </div>
         return entries.take(count).map { it.replace("\n", "<br>") }
     }
 
+    private const val SAVER_PKG = "ru.yandex.station.saver"
+    private const val SAVER_VERSION = 2
+    private const val SAVER_START = "am start -n $SAVER_PKG/.SaverActivity -f 0x10000000"
+
+    /** Заставка 4duk живёт на Станции как маленькое приложение: ставим один раз (и при обновлении версии). */
     suspend fun ensureChiplDeployed(context: Context, adbClient: AdbClient): Boolean = withContext(Dispatchers.IO) {
         try {
-            val htmlContent = generateRandomChiplHtml(context)
-            val bytes = htmlContent.toByteArray(Charsets.UTF_8)
-            val deployRes = adbClient.pushFile(REMOTE_CHIPL_PATH, bytes)
-            if (deployRes.isSuccess) {
-                adbClient.execute("chmod 777 $REMOTE_CHIPL_PATH")
-                true
-            } else {
-                false
+            val check = adbClient.execute("dumpsys package $SAVER_PKG | grep versionCode").getOrNull().orEmpty()
+            if (Regex("versionCode=$SAVER_VERSION\\b").containsMatchIn(check)) return@withContext true
+
+            val bytes = context.assets.open("station_saver.apk").use { it.readBytes() }
+            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            val tmpB64 = "/data/local/tmp/saver.b64"
+            val tmpApk = "/data/local/tmp/saver.apk"
+            adbClient.execute("rm -f $tmpB64 $tmpApk")
+            var i = 0
+            while (i < b64.length) {
+                val end = minOf(i + 1500, b64.length)
+                adbClient.execute("printf '%s' '${b64.substring(i, end)}' >> $tmpB64")
+                i = end
             }
+            adbClient.execute("toybox base64 -d $tmpB64 > $tmpApk && rm -f $tmpB64 && chmod 644 $tmpApk")
+            val res = adbClient.execute("pm install -r $tmpApk; rm -f $tmpApk").getOrNull().orEmpty()
+            res.contains("Success")
         } catch (_: Exception) {
             false
         }
@@ -763,23 +776,21 @@ $haikuItemsHtml    </div>
     suspend fun showTvChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
             adbClient.execute("echo 1 > /data/local/tmp/current_radio_active")
-            // 1. Принудительно глушим старый экранный процесс (прелоадер кинозала / старый viewer)
-            adbClient.execute("am force-stop com.android.htmlviewer")
+            // 1. Гасим старые экранные процессы (прелоадер кинозала / старая заставка) и сбрасываем музыку Алисы
+            adbClient.execute("am force-stop com.android.htmlviewer; am force-stop $SAVER_PKG; (sh /data/local/tmp/quasar_stop_music.sh) >/dev/null 2>&1 &")
             kotlinx.coroutines.delay(100)
             // 2. Останавливаем лишние приложения и очищаем память
             adbClient.execute("am force-stop org.smarttube.stable; am force-stop org.schabi.newpipe; am force-stop top.rootu.lampa; am force-stop com.softwinner.fireplayer")
             adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
             // 3. Включаем экран, предотвращаем засыпание
             adbClient.execute("svc power stayon true; input keyevent 224")
-            // 4. Запускаем фоном аудиопоток через надежный VideoPlayerActivity с кэшированием 8 секунд
-            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" --ei network-caching 8000 --es extra_network_caching 8000")
-            // Даем VLC надежно инициализироваться и начать воспроизведение аудио (1400 мс)
-            kotlinx.coroutines.delay(1400)
-            // 5. Запускаем чистую заставку chipl.html на весь экран поверх плеера
-            adbClient.execute("am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_CHIPL_PATH -t text/html")
+            // 4. Запускаем надежный фоновый аудиопоток через StartActivity с начальным адаптивным буфером 2000 мс
+            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\" --ez from_start true --ei network-caching 2000 --es extra_network_caching 2000 --ei live-caching 2000")
+            kotlinx.coroutines.delay(1200)
+            // 5. Запускаем автономную заставку поверх плеера
+            adbClient.execute(SAVER_START)
         } catch (_: Exception) {}
     }
-
     suspend fun pauseChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
         try {
             adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; input keyevent 127; input keyevent 86; am force-stop org.videolan.vlc")
@@ -789,15 +800,15 @@ $haikuItemsHtml    </div>
     suspend fun resumeChipl(adbClient: AdbClient, streamUrl: String) = withContext(Dispatchers.IO) {
         try {
             adbClient.execute("echo 1 > /data/local/tmp/current_radio_active")
-            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity -a android.intent.action.VIEW -d \"$streamUrl\" --ei network-caching 8000 --es extra_network_caching 8000")
+            adbClient.execute("am force-stop org.videolan.vlc; am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"audio/*\" --ez from_start true --ei network-caching 2000 --es extra_network_caching 2000 --ei live-caching 2000")
             kotlinx.coroutines.delay(1200)
-            adbClient.execute("am start -n com.android.htmlviewer/.HTMLViewerActivity -f 0x10000000 -d file://$REMOTE_CHIPL_PATH -t text/html")
+            adbClient.execute(SAVER_START)
         } catch (_: Exception) {}
     }
 
     suspend fun hideTvChipl(adbClient: AdbClient) = withContext(Dispatchers.IO) {
         try {
-            adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop org.videolan.vlc; input keyevent 86; am start -a android.intent.action.MAIN -c android.intent.category.HOME; input keyevent 3")
+            adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop $SAVER_PKG; am force-stop org.videolan.vlc; input keyevent 86; am start -a android.intent.action.MAIN -c android.intent.category.HOME; input keyevent 3")
         } catch (_: Exception) {}
     }
 

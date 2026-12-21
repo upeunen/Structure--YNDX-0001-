@@ -7,7 +7,21 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -76,104 +90,113 @@ class MainActivity : ComponentActivity() {
                 var showSettings by remember { mutableStateOf(false) }
                 val uiState by viewModel.uiState.collectAsState()
 
-                // Показ Toast при появлении сообщений
+                // Красивый встроенный баннер уведомлений вместо серого системного Toast
+                var bannerMessage by remember { mutableStateOf<String?>(null) }
                 LaunchedEffect(uiState.lastMessage) {
                     uiState.lastMessage?.let { message ->
-                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                        bannerMessage = message
                         viewModel.clearLastMessage()
+                        delay(2800L)
+                        if (bannerMessage == message) {
+                            bannerMessage = null
+                        }
                     }
                 }
 
                 Scaffold(
                     containerColor = OledBlack,
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = DarkSurface,
-                            contentColor = AccentYandex
-                        ) {
-                            // 1. Кинозал (свои фильмы, закладки, плеер, витрина)
-                            NavigationBarItem(
-                                selected = uiState.activeAppScreen == AppScreen.CINEMA ||
-                                        uiState.activeAppScreen == AppScreen.SHOWCASE ||
-                                        uiState.activeAppScreen == AppScreen.COLLECTIONS,
-                                onClick = { viewModel.setAppScreen(AppScreen.CINEMA) },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Movie,
-                                        contentDescription = "Кинозал"
+                        Column {
+                            HorizontalDivider(color = DarkBorder, thickness = 0.5.dp)
+                            NavigationBar(
+                                containerColor = DarkSurface,
+                                contentColor = AccentYandex,
+                                tonalElevation = 0.dp
+                            ) {
+                                // 1. Кинозал (свои фильмы, закладки, плеер, витрина)
+                                NavigationBarItem(
+                                    selected = uiState.activeAppScreen == AppScreen.CINEMA ||
+                                            uiState.activeAppScreen == AppScreen.SHOWCASE ||
+                                            uiState.activeAppScreen == AppScreen.COLLECTIONS,
+                                    onClick = { viewModel.setAppScreen(AppScreen.CINEMA) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Movie,
+                                            contentDescription = "Кинозал"
+                                        )
+                                    },
+                                    label = { Text("Кинозал", maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = AccentYandex,
+                                        unselectedIconColor = TextSecondary,
+                                        selectedTextColor = AccentYandex,
+                                        unselectedTextColor = TextSecondary,
+                                        indicatorColor = AccentYandexSoft
                                     )
-                                },
-                                label = { Text("Кинозал") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = AccentYandex,
-                                    unselectedIconColor = TextSecondary,
-                                    selectedTextColor = AccentYandex,
-                                    unselectedTextColor = TextSecondary,
-                                    indicatorColor = DarkSurfaceElevated
                                 )
-                            )
 
-                            // 2. YouTube
-                            NavigationBarItem(
-                                selected = uiState.activeAppScreen == AppScreen.YOUTUBE,
-                                onClick = { viewModel.setAppScreen(AppScreen.YOUTUBE) },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayCircle,
-                                        contentDescription = "YouTube"
+                                // 2. YouTube
+                                NavigationBarItem(
+                                    selected = uiState.activeAppScreen == AppScreen.YOUTUBE,
+                                    onClick = { viewModel.setAppScreen(AppScreen.YOUTUBE) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayCircle,
+                                            contentDescription = "YouTube"
+                                        )
+                                    },
+                                    label = { Text("YouTube", maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = AccentRed,
+                                        unselectedIconColor = TextSecondary,
+                                        selectedTextColor = AccentRed,
+                                        unselectedTextColor = TextSecondary,
+                                        indicatorColor = AccentRedSoft
                                     )
-                                },
-                                label = { Text("YouTube") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = AccentRed,
-                                    unselectedIconColor = TextSecondary,
-                                    selectedTextColor = AccentRed,
-                                    unselectedTextColor = TextSecondary,
-                                    indicatorColor = DarkSurfaceElevated
                                 )
-                            )
 
-                            // 3. Алиса (быстрый возврат к часам в 1 касание)
-                            NavigationBarItem(
-                                selected = false,
-                                onClick = { viewModel.launchAlice() },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Home,
-                                        contentDescription = "Алиса",
-                                        tint = AccentYandex
+                                // 3. Алиса (быстрый возврат к часам в 1 касание)
+                                NavigationBarItem(
+                                    selected = false,
+                                    onClick = { viewModel.launchAlice() },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Home,
+                                            contentDescription = "Алиса",
+                                            tint = AccentYandex
+                                        )
+                                    },
+                                    label = { Text("Алиса", color = AccentYandex, maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = AccentYandex,
+                                        unselectedIconColor = AccentYandex,
+                                        selectedTextColor = AccentYandex,
+                                        unselectedTextColor = AccentYandex,
+                                        indicatorColor = AccentYandexSoft
                                     )
-                                },
-                                label = { Text("Алиса", color = AccentYandex) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = AccentYandex,
-                                    unselectedIconColor = AccentYandex,
-                                    selectedTextColor = AccentYandex,
-                                    unselectedTextColor = AccentYandex,
-                                    indicatorColor = DarkSurfaceElevated
                                 )
-                            )
 
-                            // 4. 4duk (Радио Чипльдук)
-                            NavigationBarItem(
-                                selected = uiState.activeAppScreen == AppScreen.CHIPLDOUK,
-                                onClick = { viewModel.setAppScreen(AppScreen.CHIPLDOUK) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_chipl_duck),
-                                        contentDescription = "4duk",
-                                        modifier = Modifier.size(24.dp)
+                                // 4. 4duk (Радио Чипльдук)
+                                NavigationBarItem(
+                                    selected = uiState.activeAppScreen == AppScreen.CHIPLDOUK,
+                                    onClick = { viewModel.setAppScreen(AppScreen.CHIPLDOUK) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_chipl_duck),
+                                            contentDescription = "4duk",
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    },
+                                    label = { Text("4duk", maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = AccentYandex,
+                                        unselectedIconColor = TextSecondary,
+                                        selectedTextColor = AccentYandex,
+                                        unselectedTextColor = TextSecondary,
+                                        indicatorColor = AccentYandexSoft
                                     )
-                                },
-                                label = { Text("4duk") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = AccentYandex,
-                                    unselectedIconColor = TextSecondary,
-                                    selectedTextColor = AccentYandex,
-                                    unselectedTextColor = TextSecondary,
-                                    indicatorColor = DarkSurfaceElevated
                                 )
-                            )
+                            }
                         }
                     }
                 ) { innerPadding ->
@@ -182,70 +205,144 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        when (uiState.activeAppScreen) {
-                            AppScreen.CINEMA -> {
-                                CinemaScreen(
-                                    viewModel = viewModel,
-                                    onOpenSettings = { showSettings = true },
-                                    onOpenCollections = { viewModel.setAppScreen(AppScreen.COLLECTIONS) },
-                                    onOpenShowcase = { viewModel.setAppScreen(AppScreen.SHOWCASE) }
-                                )
-                            }
-                            AppScreen.SHOWCASE -> {
-                                ShowcaseScreen(
-                                    viewModel = viewModel,
-                                    onBack = { viewModel.setAppScreen(AppScreen.CINEMA) },
-                                    onOpenSettings = { showSettings = true },
-                                    onOpenCollections = { viewModel.setAppScreen(AppScreen.COLLECTIONS) }
-                                )
-                            }
-                            AppScreen.COLLECTIONS -> {
-                                CollectionsScreen(
-                                    viewModel = viewModel,
-                                    onBack = { viewModel.setAppScreen(AppScreen.CINEMA) }
-                                )
-                            }
-                            AppScreen.YOUTUBE -> {
-                                YouTubeScreen(
-                                    viewModel = viewModel,
-                                    onOpenSettings = { showSettings = true },
-                                    onBackToRemote = { viewModel.openRemoteModal() }
-                                )
-                            }
-                            AppScreen.CHIPLDOUK -> {
-                                ChiplScreen(
-                                    viewModel = viewModel,
-                                    onOpenSettings = { showSettings = true }
-                                )
+                        Crossfade(
+                            targetState = uiState.activeAppScreen,
+                            animationSpec = tween(durationMillis = 200),
+                            label = "screenCrossfade"
+                        ) { screen ->
+                            when (screen) {
+                                AppScreen.CINEMA -> {
+                                    CinemaScreen(
+                                        viewModel = viewModel,
+                                        onOpenSettings = { showSettings = true },
+                                        onOpenCollections = { viewModel.setAppScreen(AppScreen.COLLECTIONS) },
+                                        onOpenShowcase = { viewModel.setAppScreen(AppScreen.SHOWCASE) }
+                                    )
+                                }
+                                AppScreen.SHOWCASE -> {
+                                    ShowcaseScreen(
+                                        viewModel = viewModel,
+                                        onBack = { viewModel.setAppScreen(AppScreen.CINEMA) },
+                                        onOpenSettings = { showSettings = true },
+                                        onOpenCollections = { viewModel.setAppScreen(AppScreen.COLLECTIONS) }
+                                    )
+                                }
+                                AppScreen.COLLECTIONS -> {
+                                    CollectionsScreen(
+                                        viewModel = viewModel,
+                                        onBack = { viewModel.setAppScreen(AppScreen.CINEMA) }
+                                    )
+                                }
+                                AppScreen.YOUTUBE -> {
+                                    YouTubeScreen(
+                                        viewModel = viewModel,
+                                        onOpenSettings = { showSettings = true },
+                                        onBackToRemote = { viewModel.openRemoteModal() }
+                                    )
+                                }
+                                AppScreen.CHIPLDOUK -> {
+                                    ChiplScreen(
+                                        viewModel = viewModel,
+                                        onOpenSettings = { showSettings = true }
+                                    )
+                                }
                             }
                         }
 
-                        // Кнопка «Пульт» по центру в верхней шапке на всех экранах
+                        // Аккуратная кнопка «Пульт» в правом нижнем углу — не перекрывает заголовки и кнопки шапки
+                        val isStationLive = uiState.activeMoviePlaying != null ||
+                            uiState.torrServerLiveStats != null ||
+                            uiState.isChiplPlaying
+                        val hasMiniPlayer = uiState.activeAppScreen == AppScreen.CINEMA &&
+                            (uiState.activeMoviePlaying != null || uiState.torrServerLiveStats != null)
                         Surface(
                             onClick = { viewModel.openRemoteModal() },
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = AccentYandex,
-                            shadowElevation = 6.dp,
+                            shadowElevation = 8.dp,
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 12.dp)
+                                .align(Alignment.BottomEnd)
+                                .padding(
+                                    end = 16.dp,
+                                    bottom = if (hasMiniPlayer) 78.dp else 16.dp
+                                )
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                if (isStationLive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(StatusGreen)
+                                    )
+                                }
                                 Icon(
                                     imageVector = Icons.Default.TouchApp,
                                     contentDescription = "Пульт",
                                     tint = Color.Black,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = "Пульт",
                                     color = Color.Black,
                                     style = MaterialTheme.typography.labelLarge
                                 )
+                            }
+                        }
+
+                        // Всплывающий стильный баннер статуса (успех / ошибка / инфо)
+                        AnimatedVisibility(
+                            visible = bannerMessage != null,
+                            enter = fadeIn(tween(180)) + slideInVertically { -it / 2 },
+                            exit = fadeOut(tween(180)) + slideOutVertically { -it / 2 },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            val msg = bannerMessage.orEmpty()
+                            val lower = msg.lowercase()
+                            val isError = listOf("ошиб", "не удал", "не в сети", "недоступ", "пуст", "нет ").any { lower.contains(it) }
+                            val isSuccess = listOf("удален", "запущ", "работает", "готов", "сохранен", "подключ", "добавл", "успеш").any { lower.contains(it) }
+                            val accent = when {
+                                isError -> StatusRed
+                                isSuccess -> StatusGreen
+                                else -> AccentYandex
+                            }
+                            val icon = when {
+                                isError -> Icons.Default.ErrorOutline
+                                isSuccess -> Icons.Default.CheckCircle
+                                else -> Icons.Default.Info
+                            }
+                            Surface(
+                                color = DarkSurfaceGlass,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                                shadowElevation = 10.dp,
+                                modifier = Modifier.clickable { bannerMessage = null }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = msg,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -319,6 +416,11 @@ class MainActivity : ComponentActivity() {
                                 onSelectVoiceBeepStyle = { viewModel.setVoiceBeepStyle(it) },
                                 onTestVoiceBeep = { viewModel.testVoiceBeep() },
                                 debugLogs = debugLogs,
+                                lastPingMs = uiState.lastPingMs,
+                                isTorrServerOnline = uiState.isTorrServerOnline,
+                                storedTorrents = uiState.storedTorrents,
+                                onRestartTorrServer = { viewModel.restartTorrServer() },
+                                onDeleteStoredTorrent = { viewModel.deleteStoredTorrent(it) },
                                 onTestConnection = { viewModel.checkConnection() },
                                 onCleanMemory = { viewModel.cleanStationMemory() },
                                 onClearLogs = { viewModel.clearLogs() },

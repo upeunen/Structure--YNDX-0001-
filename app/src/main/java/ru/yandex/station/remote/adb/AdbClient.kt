@@ -1,7 +1,10 @@
 package ru.yandex.station.remote.adb
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
@@ -19,6 +22,8 @@ class AdbClient(
     val port: Int = 5555,
     private val timeoutMs: Int = 12000
 ) {
+    // Бережная очередь, чтобы одновременные нажатия и фоновый опрос не перегружали ADB-демон Станции
+    private val adbMutex = Mutex()
     suspend fun openSession() = withContext(Dispatchers.IO) {
         // Заглушка: команды открывают собственные чистые сессии с быстрым сбросом TIME_WAIT
     }
@@ -28,84 +33,95 @@ class AdbClient(
     }
 
     suspend fun execute(command: String): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            Socket().use { socket ->
-                socket.reuseAddress = true
-                socket.tcpNoDelay = true
-                socket.setSoLinger(true, 0)
-                socket.soTimeout = timeoutMs
-                socket.connect(InetSocketAddress(host, port), timeoutMs)
-                val out = socket.getOutputStream()
-                val input = socket.getInputStream()
+        adbMutex.withLock {
+            try {
+                withTimeout(timeoutMs.toLong() + 3000L) {
+                    Socket().use { socket ->
+                        socket.reuseAddress = true
+                        socket.tcpNoDelay = true
+                        socket.setSoLinger(true, 0)
+                        socket.soTimeout = timeoutMs
+                        socket.connect(InetSocketAddress(host, port), timeoutMs)
+                        val out = socket.getOutputStream()
+                        val input = socket.getInputStream()
 
-                // 1. Рукопожатие CNXN
-                val cnxnData = "host::\u0000".toByteArray(StandardCharsets.UTF_8)
-                val cnxnMsg = AdbProtocol.Message(
-                    command = AdbProtocol.A_CNXN,
-                    arg0 = AdbProtocol.A_VERSION,
-                    arg1 = AdbProtocol.MAX_PAYLOAD,
-                    data = cnxnData
-                )
-                cnxnMsg.write(out)
+                        // 1. Рукопожатие CNXN
+                        val cnxnData = "host::\u0000".toByteArray(StandardCharsets.UTF_8)
+                        val cnxnMsg = AdbProtocol.Message(
+                            command = AdbProtocol.A_CNXN,
+                            arg0 = AdbProtocol.A_VERSION,
+                            arg1 = AdbProtocol.MAX_PAYLOAD,
+                            data = cnxnData
+                        )
+                        cnxnMsg.write(out)
 
-                val cnxnResponse = AdbProtocol.Message.read(input)
-                if (cnxnResponse.command != AdbProtocol.A_CNXN) {
-                    return@withContext Result.failure(
-                        Exception("Устройство отклонило подключение ADB")
-                    )
-                }
-
-                // 2. Открытие shell-сессии
-                val localId = 1
-                val cmdData = "shell:$command\u0000".toByteArray(StandardCharsets.UTF_8)
-                val openMsg = AdbProtocol.Message(
-                    command = AdbProtocol.A_OPEN,
-                    arg0 = localId,
-                    arg1 = 0,
-                    data = cmdData
-                )
-                openMsg.write(out)
-
-                // 3. Подтверждение OKAY
-                val openResponse = AdbProtocol.Message.read(input)
-                if (openResponse.command != AdbProtocol.A_OKAY) {
-                    return@withContext Result.failure(
-                        Exception("Команда не принята устройством")
-                    )
-                }
-
-                val remoteId = openResponse.arg0
-                val outputBuilder = StringBuilder()
-
-                // 4. Чтение пакетов
-                try {
-                    while (true) {
-                        val packet = AdbProtocol.Message.read(input)
-                        when (packet.command) {
-                            AdbProtocol.A_WRTE -> {
-                                if (packet.data.isNotEmpty()) {
-                                    outputBuilder.append(String(packet.data, StandardCharsets.UTF_8))
-                                }
-                                val ackMsg = AdbProtocol.Message(
-                                    command = AdbProtocol.A_OKAY,
-                                    arg0 = localId,
-                                    arg1 = remoteId
-                                )
-                                ackMsg.write(out)
-                            }
-                            AdbProtocol.A_CLSE -> {
-                                break
-                            }
+                        val cnxnResponse = AdbProtocol.Message.read(input)
+                        if (cnxnResponse.command != AdbProtocol.A_CNXN) {
+                            return@withTimeout Result.failure(
+                                Exception("Устройство отклонило подключение ADB")
+                            )
                         }
-                    }
-                } catch (_: Exception) {
-                    // Команды выполняются мгновенно, таймаут чтения вывода ожидаем
-                }
 
-                Result.success(outputBuilder.toString().trim())
+                        // 2. Открытие shell-сессии
+                        val localId = 1
+                        val cmdData = "shell:$command\u0000".toByteArray(StandardCharsets.UTF_8)
+                        val openMsg = AdbProtocol.Message(
+                            command = AdbProtocol.A_OPEN,
+                            arg0 = localId,
+                            arg1 = 0,
+                            data = cmdData
+                        )
+                        openMsg.write(out)
+
+                        // 3. Подтверждение OKAY
+                        val openResponse = AdbProtocol.Message.read(input)
+                        if (openResponse.command != AdbProtocol.A_OKAY) {
+                            return@withTimeout Result.failure(
+                                Exception("Команда не принята устройством")
+                            )
+                        }
+
+                        val remoteId = openResponse.arg0
+                        val outputBuilder = StringBuilder()
+
+                        // 4. Чтение пакетов
+                        try {
+                            while (true) {
+                                val packet = AdbProtocol.Message.read(input)
+                                when (packet.command) {
+                                    AdbProtocol.A_WRTE -> {
+                                        if (packet.data.isNotEmpty()) {
+                                            outputBuilder.append(String(packet.data, StandardCharsets.UTF_8))
+                                        }
+                                        val ackMsg = AdbProtocol.Message(
+                                            command = AdbProtocol.A_OKAY,
+                                            arg0 = localId,
+                                            arg1 = remoteId
+                                        )
+                                        ackMsg.write(out)
+                                    }
+                                    AdbProtocol.A_CLSE -> {
+                                        break
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
+                            // Команды выполняются мгновенно, таймаут чтения вывода ожидаем
+                        }
+
+                        Result.success(outputBuilder.toString().trim())
+                    }
+                }
+            } catch (e: Exception) {
+                val friendly = when (e) {
+                    is java.net.SocketTimeoutException -> "Превышено время ожидания ответа Станции"
+                    is kotlinx.coroutines.TimeoutCancellationException -> "Станция не успела ответить на команду"
+                    is java.net.ConnectException -> "Не удалось подключиться к Станции ($host:$port)"
+                    is java.net.NoRouteToHostException -> "Станция недоступна в текущей Wi-Fi сети"
+                    else -> e.message ?: "Ошибка связи со Станцией"
+                }
+                Result.failure(Exception(friendly, e))
             }
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 

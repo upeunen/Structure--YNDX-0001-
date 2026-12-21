@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -93,36 +94,18 @@ fun YouTubeScreen(
                 title = {
                     Column {
                         Text(
-                            text = "▶ YouTube (SmartTube)",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "YouTube",
+                            style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clickable { viewModel.checkConnection() }
-                                .padding(top = 2.dp, end = 8.dp, bottom = 2.dp)
-                        ) {
-                            val (dotColor, statusText) = when (uiState.connectionStatus) {
-                                StationConnectionStatus.CONNECTED -> StatusGreen to "На связи (${uiState.ip})"
-                                StationConnectionStatus.CHECKING -> AccentYandex to "Проверка связи..."
-                                StationConnectionStatus.UNAVAILABLE -> StatusRed to "Не в сети (${uiState.ip})"
-                                StationConnectionStatus.IDLE -> TextSecondary to uiState.ip
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = statusText,
-                                fontSize = 12.sp,
-                                color = TextSecondary
-                            )
-                        }
+                        StationStatusPill(
+                            connectionStatus = uiState.connectionStatus,
+                            ip = uiState.ip,
+                            pingMs = uiState.lastPingMs,
+                            isTorrServerOnline = uiState.isTorrServerOnline,
+                            showTorrServerBadge = false,
+                            onClick = { viewModel.checkConnection() }
+                        )
                     }
                 },
                 actions = {
@@ -432,7 +415,7 @@ fun YouTubeScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(DarkSurfaceElevated)
                             ) {
-                                Icon(Icons.Default.VolumeOff, contentDescription = "Без звука", tint = TextSecondary)
+                                Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = "Без звука", tint = TextSecondary)
                             }
 
                             Button(

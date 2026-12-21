@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,17 +49,21 @@ fun ChiplScreen(
     val uiState by viewModel.uiState.collectAsState()
     var currentPhraseIndex by remember { mutableIntStateOf(0) }
 
-    // Пульсация для индикатора эфира
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    // Пульсация индикатора эфира запускается только когда радио действительно играет
+    val pulseScale = if (uiState.isChiplPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseScale"
+        ).value
+    } else {
+        1.0f
+    }
 
     Scaffold(
         containerColor = OledBlack,
@@ -67,15 +72,17 @@ fun ChiplScreen(
                 title = {
                     Column {
                         Text(
-                            text = "🦆 4duk",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "4duk",
+                            style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary
                         )
-                        Text(
-                            text = "Радио Чипльдук",
-                            fontSize = 11.sp,
-                            color = TextSecondary
+                        StationStatusPill(
+                            connectionStatus = uiState.connectionStatus,
+                            ip = uiState.ip,
+                            pingMs = uiState.lastPingMs,
+                            isTorrServerOnline = uiState.isTorrServerOnline,
+                            showTorrServerBadge = false,
+                            onClick = { viewModel.checkConnection() }
                         )
                     }
                 },
@@ -119,7 +126,7 @@ fun ChiplScreen(
                     Box(
                         modifier = Modifier
                             .size(116.dp)
-                            .scale(if (uiState.isChiplPlaying) pulseScale else 1.0f)
+                            .scale(pulseScale)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
@@ -285,7 +292,7 @@ fun ChiplScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.VolumeUp,
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = null,
                             tint = AccentYandex,
                             modifier = Modifier.size(22.dp)

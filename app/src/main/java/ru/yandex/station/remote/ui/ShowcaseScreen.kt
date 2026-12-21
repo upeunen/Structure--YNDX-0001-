@@ -104,6 +104,8 @@ fun ShowcaseScreen(
         ShowcaseDetailsSheet(
             movie = movie,
             releases = uiState.movieReleases,
+            badTorrentHashes = uiState.badTorrentHashes,
+            backupHashes = uiState.selectedBackupHashes,
             reviews = uiState.currentMovieReviews,
             isLoadingReviews = uiState.isLoadingReviews,
             isLoading = uiState.isLoadingReleases,
@@ -113,6 +115,9 @@ fun ShowcaseScreen(
             onWatchLater = { viewModel.bookmarkCatalogMovie(movie, asLater = true) },
             onSelectRelease = { release ->
                 viewModel.playRelease(release, movie)
+            },
+            onToggleBackup = { release ->
+                viewModel.toggleReleaseAsBackup(movie, release)
             },
             onPlayDirectTopic = {
                 viewModel.playRuTrackerTopic(movie.id, movie.title)
@@ -486,8 +491,8 @@ fun ShowcaseScreen(
                 }
             }
 
-            // Компактная полоска плеера внизу
-            val activeCinemaTitle = uiState.activeMoviePlaying?.title ?: uiState.torrServerLiveStats?.title
+            // Компактная полоска плеера внизу (строго один источник правды)
+            val activeCinemaTitle = uiState.activeMoviePlaying?.title
             if (activeCinemaTitle != null) {
                 Surface(
                     color = Color(0xF018181A),
@@ -855,6 +860,8 @@ fun ShowcaseFilterDialog(
 fun ShowcaseDetailsSheet(
     movie: MovieCatalogItem,
     releases: List<TorrentRelease>,
+    badTorrentHashes: Set<String> = emptySet(),
+    backupHashes: Set<String> = emptySet(),
     reviews: List<ru.yandex.station.remote.data.MovieReview> = emptyList(),
     isLoadingReviews: Boolean = false,
     isLoading: Boolean,
@@ -863,9 +870,12 @@ fun ShowcaseDetailsSheet(
     onBookmark: () -> Unit,
     onWatchLater: () -> Unit,
     onSelectRelease: (TorrentRelease) -> Unit,
+    onToggleBackup: (TorrentRelease) -> Unit = {},
     onPlayDirectTopic: () -> Unit = {},
     onOpenTopicInBrowser: () -> Unit = {}
 ) {
+    var pendingAviRelease by remember { mutableStateOf<TorrentRelease?>(null) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = DarkSurface,
@@ -1335,10 +1345,22 @@ fun ShowcaseDetailsSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     releases.forEach { release ->
+                        val releaseHash = release.infoHash
+                        val isBadRelease = releaseHash != null && badTorrentHashes.contains(releaseHash)
+                        val isBackupRelease = releaseHash != null && backupHashes.contains(releaseHash)
+                        val canToggleBackup = release.magnetUrl.startsWith("magnet:?") && releaseHash != null
                         Card(
-                            onClick = { onSelectRelease(release) },
+                            onClick = {
+                                if (release.isLegacyAvi) {
+                                    pendingAviRelease = release
+                                } else {
+                                    onSelectRelease(release)
+                                }
+                            },
                             shape = RoundedCornerShape(10.dp),
-                            colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isBadRelease) Color(0xFF2B1D1D) else DarkSurfaceElevated
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
@@ -1391,19 +1413,84 @@ fun ShowcaseDetailsSheet(
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
+                                        val cBadge = release.containerBadge
+                                        if (cBadge.isNotBlank()) {
+                                            val cBg = if (release.isLegacyAvi) Color(0xFF4A1C1C) else Color(0xFF14333A)
+                                            val cColor = if (release.isLegacyAvi) Color(0xFFFF8A80) else Color(0xFF80DEEA)
+                                            Surface(
+                                                color = cBg,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (release.isLegacyAvi) "⚠ AVI — фризы" else cBadge,
+                                                    color = cColor,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        if (release.isHeavyForStation) {
+                                            Surface(
+                                                color = Color(0xFF3E2723),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "⚠ Тяжёлый",
+                                                    color = Color(0xFFFFAB91),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        if (isBadRelease) {
+                                            Surface(
+                                                color = Color(0xFF4A1C1C),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "⚠ Сбой",
+                                                    color = Color(0xFFFF8A80),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                     }
-                                    if (release.size.isNotBlank()) {
-                                        Surface(
-                                            color = Color.Black.copy(alpha = 0.5f),
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                text = release.size,
-                                                color = TextPrimary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (canToggleBackup) {
+                                            Surface(
+                                                color = if (isBackupRelease) Color(0xFF1B431E) else Color.White.copy(alpha = 0.08f),
+                                                shape = RoundedCornerShape(6.dp),
+                                                modifier = Modifier.clickable { onToggleBackup(release) }
+                                            ) {
+                                                Text(
+                                                    text = if (isBackupRelease) "✓ Резерв" else "+ Резерв",
+                                                    color = if (isBackupRelease) Color(0xFF69F0AE) else TextSecondary,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        if (release.size.isNotBlank()) {
+                                            Surface(
+                                                color = Color.Black.copy(alpha = 0.5f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = release.size,
+                                                    color = TextPrimary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1421,6 +1508,44 @@ fun ShowcaseDetailsSheet(
                 }
             }
         }
+    }
+
+    pendingAviRelease?.let { aviRelease ->
+        AlertDialog(
+            onDismissRequest = { pendingAviRelease = null },
+            containerColor = DarkSurface,
+            title = {
+                Text(
+                    text = "⚠ Формат AVI на Станции",
+                    color = Color(0xFFFF8A80),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "На Яндекс Станции 1-го поколения старые AVI-файлы (XviD/DivX) часто фризят и сбивают звук из-за аппаратного декодера.\n\nРекомендуем выбрать раздачу с меткой MKV или MP4.",
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingAviRelease = null
+                        onSelectRelease(aviRelease)
+                    }
+                ) {
+                    Text("Всё равно запустить", color = AccentYandex)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAviRelease = null }) {
+                    Text("Выбрать другую", color = TextSecondary)
+                }
+            }
+        )
     }
 }
 

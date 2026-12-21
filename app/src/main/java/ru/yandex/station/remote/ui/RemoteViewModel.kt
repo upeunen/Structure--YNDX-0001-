@@ -64,6 +64,8 @@ data class RemoteUiState(
     val cinemaMovies: List<MovieItem> = emptyList(),
     val isCinemaLoading: Boolean = false,
     val cinemaStatusMessage: String? = null,
+    val playbackStageBanner: String? = null,
+    val lowMemoryWarningMb: Int? = null,
     val activeMoviePlaying: MovieItem? = null,
     val activePlaybackSec: Long = 0L,
     val isPlaying: Boolean = false,
@@ -76,11 +78,16 @@ data class RemoteUiState(
     val pendingPeerRetry: PendingPeerRetry? = null,
     val bufferingStatus: BufferingStatus = BufferingStatus(),
     val torrServerLiveStats: TorrServerClient.ActiveTorrentStats? = null,
+    val lastPingMs: Long = 0L,
+    val isTorrServerOnline: Boolean = false,
+    val storedTorrents: List<TorrServerClient.StoredTorrentInfo> = emptyList(),
     // Витрина онлайн-кинотеатра и подборки
     val movieSections: List<MovieSection> = emptyList(),
     val isMovieCatalogLoading: Boolean = false,
     val selectedCatalogMovie: MovieCatalogItem? = null,
     val movieReleases: List<TorrentRelease> = emptyList(),
+    val badTorrentHashes: Set<String> = emptySet(),
+    val selectedBackupHashes: Set<String> = emptySet(),
     val isLoadingReleases: Boolean = false,
     val releasesError: String? = null,
     val catalogSearchQuery: String = "",
@@ -119,7 +126,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             customAddedCategories = prefs.customAddedCategories,
             enabledShowcaseCategories = prefs.enabledRuTrackerCategories,
             voiceBeepEnabled = prefs.voiceBeepEnabled,
-            voiceBeepStyle = prefs.voiceBeepStyle
+            voiceBeepStyle = prefs.voiceBeepStyle,
+            badTorrentHashes = prefs.badTorrentHashes
         )
     )
     val uiState: StateFlow<RemoteUiState> = _uiState.asStateFlow()
@@ -174,6 +182,48 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var playerMissCount = 0
     private var seekJob: kotlinx.coroutines.Job? = null
     private var lastSeekTimestamp: Long = 0L
+    // Единый номер запуска («эпоха»): любое новое включение или «Стоп» увеличивает его,
+    // мгновенно делая неактуальными все старые фоновые задачи (буферизация, монитор, автопереключение).
+    @Volatile
+    private var playbackEpoch: Long = 0L
+    @Volatile
+    private var isStoppingPlayback: Boolean = false
+    // Автопереключение на запасную раздачу при зависании/остановке потока
+    private var autoMirrorRetries: Int = 0
+    @Volatile
+    private var isAutoSwitchingMirror: Boolean = false
+    private var pendingMirrorResumeSec: Long? = null
+    private val maxAutoMirrorRetries: Int = 3
+    private val stallTimeoutMs: Long = 25_000L
+    // Автоматический контроль свободной оперативной памяти станции
+    private var lastAutoCleanTimeMs: Long = 0L
+    private val autoCleanThresholdMb: Int = 80
+    private val criticalMemoryThresholdMb: Int = 50
+    private val autoCleanCooldownMs: Long = 60_000L
+
+    private fun isEpochActive(epoch: Long): Boolean = playbackEpoch == epoch
+
+    // Гарантированно оставляет в оперативной памяти TorrServer только нужный фильм (или очищает всё при keepHash == null)
+    private suspend fun cleanupAllOtherTorrents(keepHash: String?) {
+        val keepLower = keepHash?.lowercase()?.takeIf { it.isNotBlank() }
+        try {
+            val snapshot = torrServerClient.getServerSnapshot()
+            for (t in snapshot.torrents) {
+                val h = t.hash.lowercase()
+                if (keepLower == null || h != keepLower) {
+                    try {
+                        torrServerClient.deleteTorrent(t.hash)
+                        addLog("Удалена лишняя сессия TorrServer: ${t.title.ifBlank { t.hash.take(8) }}")
+                    } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun markBadTorrent(hashOrMagnet: String) {
+        val updated = prefs.markTorrentBad(hashOrMagnet)
+        _uiState.value = _uiState.value.copy(badTorrentHashes = updated)
+    }
 
     init {
         resumeSession()
@@ -301,7 +351,25 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        val liveStats = torrServerClient.getActiveTorrentStats()
+        // Бережный ADB: пока идёт запуск, буферизация или остановка фильма — не лезем с лишними опросами
+        if (_uiState.value.isCinemaLoading || isAutoSwitchingMirror || isStoppingPlayback) {
+            return
+        }
+
+        val snapshot = torrServerClient.getServerSnapshot()
+        val rawLiveStats = snapshot.activeStats
+        val activeExpectedHash = activeSeriesHash?.lowercase()
+            ?: _uiState.value.activeMoviePlaying?.magnetUrl?.let { RemotePreferences.extractInfoHash(it) }
+            ?: _uiState.value.activeMoviePlaying?.magnetUrl?.substringAfter("/stream/", "")?.substringBefore("/")?.lowercase()?.takeIf { it.isNotBlank() }
+        // Единый источник правды: не показываем чужой/старый торрент рядом с текущим фильмом
+        val liveStats = if (rawLiveStats != null && (activeExpectedHash == null || rawLiveStats.hash.lowercase() == activeExpectedHash)) {
+            rawLiveStats
+        } else {
+            null
+        }
+        if (snapshot.torrents.isNotEmpty()) {
+            enrichWeakHistoryFromSnapshot(snapshot.torrents)
+        }
         if (liveStats != null) {
             syncActiveTorrentToHistory(liveStats)
         } else {
@@ -324,9 +392,41 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
         _uiState.value = _uiState.value.copy(
             connectionStatus = StationConnectionStatus.CONNECTED,
+            lastPingMs = res.durationMs,
+            isTorrServerOnline = snapshot.isOnline,
+            storedTorrents = snapshot.torrents,
             activeMoviePlaying = stillPlaying,
             torrServerLiveStats = liveStats
         )
+    }
+
+    fun restartTorrServer() {
+        vibrate(25)
+        viewModelScope.launch {
+            addLog("Ручной перезапуск TorrServer...")
+            val ok = ensureTorrServerRunning(notifyIfStarted = true)
+            val snapshot = torrServerClient.getServerSnapshot()
+            _uiState.value = _uiState.value.copy(
+                isTorrServerOnline = snapshot.isOnline,
+                storedTorrents = snapshot.torrents,
+                torrServerLiveStats = snapshot.activeStats,
+                lastMessage = if (ok || snapshot.isOnline) "TorrServer работает" else "Не удалось запустить TorrServer"
+            )
+        }
+    }
+
+    fun deleteStoredTorrent(hash: String) {
+        vibrate(25)
+        viewModelScope.launch {
+            val deleted = torrServerClient.deleteTorrent(hash)
+            val snapshot = torrServerClient.getServerSnapshot()
+            _uiState.value = _uiState.value.copy(
+                isTorrServerOnline = snapshot.isOnline,
+                storedTorrents = snapshot.torrents,
+                torrServerLiveStats = snapshot.activeStats,
+                lastMessage = if (deleted) "Раздача удалена из памяти Станции" else "Не удалось удалить раздачу"
+            )
+        }
     }
 
     fun setAppScreen(screen: AppScreen) {
@@ -611,17 +711,26 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val cmd = if (targetPlaying) "media dispatch play" else "media dispatch pause"
             adbClient.executeFast(cmd)
 
-            // Даем плееру 350мс на переключение и считываем подтверждение
+            // Даем плееру 350мс на переключение и считываем реальный статус + точную позицию времени
             delay(350)
             val session = readActiveMediaSessionFast()
             if (session != null) {
-                // Если пользователь не нажимал новые кнопки, сверяем статус
-                if (System.currentTimeMillis() - lastUserActionTime < 2500L) {
-                    val realPlaying = session.first == 3
-                    if (realPlaying == targetPlaying) {
-                        _uiState.value = _uiState.value.copy(isPlaying = realPlaying)
-                        isPlaybackPaused = !realPlaying
-                    }
+                val syncedSec = (session.second / 1000L).coerceAtLeast(0L)
+                activePositionSec = syncedSec
+                val realPlaying = session.first == 3
+                val stillRecent = (System.currentTimeMillis() - lastUserActionTime < 2500L)
+                _uiState.value = _uiState.value.copy(
+                    activePlaybackSec = syncedSec,
+                    isPlaying = if (stillRecent && realPlaying == targetPlaying) realPlaying else _uiState.value.isPlaying
+                )
+                if (stillRecent && realPlaying == targetPlaying) {
+                    isPlaybackPaused = !realPlaying
+                }
+                // Сразу сохраняем точную секунду остановки для текущего фильма/серии
+                val curHash = activeSeriesHash
+                val curFile = activeSeriesFiles.getOrNull(activeSeriesIndex)
+                if (!curHash.isNullOrBlank() && curFile != null && syncedSec > 0L) {
+                    historyRepo.savePlaybackProgress(curHash, curFile.id, curFile.name, syncedSec)
                 }
             }
         }
@@ -650,6 +759,39 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun syncPlaybackTimeNow() {
+        vibrate(20)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val session = readActiveMediaSessionFast()
+            if (session != null) {
+                val syncedSec = (session.second / 1000L).coerceAtLeast(0L)
+                activePositionSec = syncedSec
+                val realPlaying = session.first == 3
+                isPlaybackPaused = session.first == 2
+                _uiState.value = _uiState.value.copy(
+                    activePlaybackSec = syncedSec,
+                    isPlaying = realPlaying,
+                    lastMessage = "Время синхронизировано: ${formatSeconds(syncedSec)}"
+                )
+                val curHash = activeSeriesHash
+                val curFile = activeSeriesFiles.getOrNull(activeSeriesIndex)
+                if (!curHash.isNullOrBlank() && curFile != null && syncedSec > 0L) {
+                    historyRepo.savePlaybackProgress(curHash, curFile.id, curFile.name, syncedSec)
+                }
+            } else {
+                _uiState.value = _uiState.value.copy(lastMessage = "Активный плеер на Станции не найден")
+            }
+        }
+    }
+
+    private fun saveProgressIfActive(positionSec: Long) {
+        val curHash = activeSeriesHash
+        val curFile = activeSeriesFiles.getOrNull(activeSeriesIndex)
+        if (!curHash.isNullOrBlank() && curFile != null && positionSec >= 0L) {
+            historyRepo.savePlaybackProgress(curHash, curFile.id, curFile.name, positionSec)
+        }
+    }
+
     fun seekToExactTime(timeStr: String) {
         val targetSec = parseTimeToSeconds(timeStr) ?: run {
             _uiState.value = _uiState.value.copy(lastMessage = "Неверный формат времени (пример: 15:30 или 45)")
@@ -663,6 +805,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val info = StationMediaManager.seekTo(adbClient, targetSec * 1000L)
             if (info != null) {
                 activePositionSec = info.positionSec
+                saveProgressIfActive(info.positionSec)
                 _uiState.value = _uiState.value.copy(
                     activePlaybackSec = info.positionSec,
                     lastMessage = "Переход на ${formatSeconds(info.positionSec)}"
@@ -680,6 +823,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     adbClient.execute(cmd)
                 }
                 activePositionSec = targetSec
+                saveProgressIfActive(targetSec)
                 _uiState.value = _uiState.value.copy(
                     activePlaybackSec = targetSec,
                     lastMessage = "Переход на ${formatSeconds(targetSec)}"
@@ -704,6 +848,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             val info = StationMediaManager.seekRelative(adbClient, activePositionSec, deltaSec)
             if (info != null) {
                 activePositionSec = info.positionSec
+                saveProgressIfActive(info.positionSec)
                 val sign = if (deltaSec > 0) "+" else ""
                 val deltaStr = if (kotlin.math.abs(deltaSec) >= 60) "${deltaSec / 60} мин" else "$deltaSec сек"
                 _uiState.value = _uiState.value.copy(
@@ -712,6 +857,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 )
             } else {
                 activePositionSec = (activePositionSec + deltaSec).coerceAtLeast(0L)
+                saveProgressIfActive(activePositionSec)
                 _uiState.value = _uiState.value.copy(activePlaybackSec = activePositionSec)
                 val action = if (deltaSec >= 0) "fast-forward" else "rewind"
                 adbClient.execute("media dispatch $action")
@@ -1179,8 +1325,24 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // Запуск фильма на Станции через TorrServer Silo и ADB
-    fun playMovieOnStation(movie: MovieItem) {
-        vibrate(60)
+    fun playMovieOnStation(movie: MovieItem, isAutoFallback: Boolean = false) {
+        val myEpoch = ++playbackEpoch
+        isStoppingPlayback = false
+        stopPlaybackMonitor()
+        bufferingJob?.cancel()
+        bufferingJob = null
+
+        if (!isAutoFallback) {
+            vibrate(60)
+            autoMirrorRetries = 0
+            pendingMirrorResumeSec = null
+        }
+        // Сразу очищаем хвосты прошлого фильма и сериалов, чтобы на экране был строго один текущий фильм
+        activeSeriesHash = null
+        activeSeriesMovie = null
+        activeSeriesFiles = emptyList()
+        activeSeriesIndex = -1
+        isPlaybackPaused = false
         setAppScreen(AppScreen.CINEMA)
         viewModelScope.launch {
             val enrichedMagnet = RuTrackerCollections.appendDefaultTrackers(movie.magnetUrl)
@@ -1188,9 +1350,19 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
             _uiState.value = _uiState.value.copy(
                 isCinemaLoading = true,
+                activeMoviePlaying = targetMovie,
+                torrServerLiveStats = null,
+                bufferingStatus = BufferingStatus(),
+                hasSeries = false,
+                currentEpisodeTitle = null,
+                hasNextEpisode = false,
+                hasPrevEpisode = false,
+                lowMemoryWarningMb = null,
+                playbackStageBanner = "Подготовка «${targetMovie.title}»...",
                 cinemaStatusMessage = "Подготовка «${targetMovie.title}»...",
                 lastMessage = "Подготовка «${targetMovie.title}»..."
             )
+            if (!isEpochActive(myEpoch)) return@launch
             historyRepo.addToHistory(targetMovie)
             if (_uiState.value.selectedCinemaCategory == "🕒 История") {
                 _uiState.value = _uiState.value.copy(cinemaMovies = historyRepo.getHistory())
@@ -1245,7 +1417,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     originalTitle = "",
                     year = targetMovie.year
                 )
-                val bestRelease = releases.firstOrNull { it.magnetUrl.isNotBlank() }
+                val sortedReleases = TorrentSearchService.sortReleasesForStation(releases, prefs.badTorrentHashes)
+                // Не выбираем проблемные AVI при автоподборе, пока есть альтернатива
+                val bestRelease = sortedReleases.firstOrNull { it.magnetUrl.isNotBlank() && !it.isLegacyAvi }
+                    ?: sortedReleases.firstOrNull { it.magnetUrl.isNotBlank() }
                 if (bestRelease == null) {
                     val errMsg = "Для «${targetMovie.title}» не найдена ссылка на раздачу"
                     _uiState.value = _uiState.value.copy(
@@ -1381,31 +1556,31 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Единый умный пайплайн: ожидание списка файлов -> выбор серии (если их несколько) -> реальная буферизация -> запуск плеера
+    // Единый умный пайплайн: полная очистка старых сессий -> список файлов -> выбор серии -> буферизация -> запуск
     private suspend fun prepareAndPlayTorrent(torrentHash: String, movie: MovieItem) {
+        val myEpoch = playbackEpoch
         if (torrentHash.isNotBlank()) {
             dismissedHistoryHashes.remove(torrentHash.lowercase())
         }
-        // Мгновенная остановка радио/старого фильма, очистка памяти/диска
-        val previousHash = activeSeriesHash
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.smarttube.stable; input keyevent 127; input keyevent 86; (sh /data/local/tmp/quasar_stop_music.sh) >/dev/null 2>&1 &")
-                adbClient.execute("su 0 sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
-                if (!previousHash.isNullOrBlank() && previousHash != torrentHash) {
-                    torrServerClient.deleteTorrent(previousHash)
-                }
-            } catch (_: Exception) {}
-        }
+        // Гарантированно останавливаем старый VLC/радио/музыку и УДАЛЯЕМ ВСЕ старые торренты из TorrServer
+        try {
+            adbClient.execute("echo 0 > /data/local/tmp/current_radio_active; am force-stop org.videolan.vlc; am force-stop com.android.htmlviewer; am force-stop ru.yandex.station.saver; am force-stop org.smarttube.stable; input keyevent 127; input keyevent 86; (sh /data/local/tmp/quasar_stop_music.sh) >/dev/null 2>&1 &")
+            cleanupAllOtherTorrents(keepHash = torrentHash)
+            adbClient.execute("su 0 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'")
+        } catch (_: Exception) {}
+        if (!isEpochActive(myEpoch)) return
 
         _uiState.value = _uiState.value.copy(
             isChiplPlaying = false,
             isCinemaLoading = true,
+            torrServerLiveStats = null,
+            playbackStageBanner = "Ожидание ответа от пиров и списка файлов...",
             cinemaStatusMessage = "Ожидание ответа от пиров и списка файлов...",
             lastMessage = "Поиск файлов раздачи..."
         )
         torrServerClient.wakeTorrent(torrentHash)
         val videoFiles = torrServerClient.waitForVideoFiles(torrentHash, maxWaitSec = 15)
+        if (!isEpochActive(myEpoch)) return
         addLog("waitForVideoFiles($torrentHash): найдено ${videoFiles.size} файлов")
 
         if (videoFiles.isEmpty()) {
@@ -1574,10 +1749,15 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun startPlaybackMonitor(torrentHash: String, file: TorrentVideoFile, movie: MovieItem) {
         stopPlaybackMonitor()
+        val myEpoch = playbackEpoch
         playbackMonitorJob = viewModelScope.launch {
             var checks = 0
             var endHits = 0
+            var lastObservedPosSec = -1L
+            var lastProgressChangeMs = System.currentTimeMillis()
+            var startObservedPosSec = -1L
             val isAudioFile = file.isAudio
+            val isSingleVideo = !isAudioFile && activeSeriesFiles.size <= 1
             // Оценка длительности аудиофайла по размеру (FLAC ~120 КБ/с, MP3 ~40 КБ/с)
             val estimatedDurationSec = if (isAudioFile && file.sizeBytes > 0) {
                 val lower = file.name.lowercase()
@@ -1585,23 +1765,54 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 (file.sizeBytes / bytesPerSec).coerceIn(45L, 3600L)
             } else 0L
 
-            while (isActive) {
+            while (isActive && isEpochActive(myEpoch)) {
                 delay(5000)
                 checks++
+                // Каждые ~15 сек проверяем свободную ОЗУ станции: при < 80 МБ тихо чистим кэш, при < 50 МБ показываем кнопки спасения
+                if (checks % 3 == 0) {
+                    checkAndProtectStationMemory()
+                }
                 val session = readVlcSession()
                 if (session != null && (session.first == 3 || session.first == 2 || session.first == 6)) {
                     // Реальная позиция из VLC: запоминаем точно
                     endHits = 0
+                    val nowMs = System.currentTimeMillis()
                     isPlaybackPaused = session.first == 2
-                    activePositionSec = session.second / 1000L
+                    val newPosSec = session.second / 1000L
+                    activePositionSec = newPosSec
                     val liveStats = torrServerClient.getActiveTorrentStats()
-                    val isRecentAction = (System.currentTimeMillis() - lastUserActionTime < 3500L)
+                    val isRecentAction = (nowMs - lastUserActionTime < 3500L)
                     _uiState.value = _uiState.value.copy(
                         activePlaybackSec = activePositionSec,
                         isPlaying = if (isRecentAction) _uiState.value.isPlaying else (session.first == 3),
                         torrServerLiveStats = liveStats
                     )
                     historyRepo.savePlaybackProgress(torrentHash, file.id, file.name, activePositionSec)
+
+                    // Отслеживание зависания (только для одиночных видео, когда пользователь не нажимал паузу/перемотку)
+                    if (isSingleVideo && !isAutoSwitchingMirror) {
+                        if (isPlaybackPaused || isRecentAction || (nowMs - lastSeekTimestamp < 12_000L)) {
+                            lastObservedPosSec = newPosSec
+                            lastProgressChangeMs = nowMs
+                        } else {
+                            if (startObservedPosSec < 0L) startObservedPosSec = newPosSec
+                            if (newPosSec != lastObservedPosSec) {
+                                lastObservedPosSec = newPosSec
+                                lastProgressChangeMs = nowMs
+                                if (autoMirrorRetries > 0 && newPosSec - startObservedPosSec >= 20L) {
+                                    autoMirrorRetries = 0
+                                    addLog("Поток стабилен — счётчик автопереключений сброшен")
+                                }
+                            } else if (checks >= 4 && (nowMs - lastProgressChangeMs >= stallTimeoutMs)) {
+                                addLog("Зависание потока на ${newPosSec}с (более ${stallTimeoutMs / 1000}с без прогресса)")
+                                if (tryAutoSwitchToMirror(torrentHash, file, movie, newPosSec)) {
+                                    break
+                                } else {
+                                    lastProgressChangeMs = nowMs
+                                }
+                            }
+                        }
+                    }
                 } else {
                     if (session == null && !isPlaybackPaused) {
                         activePositionSec += 5L
@@ -1613,7 +1824,21 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                         historyRepo.savePlaybackProgress(torrentHash, file.id, file.name, activePositionSec)
                     }
 
-                    if (activeSeriesFiles.size > 1) {
+                    // Если одиночное видео неожиданно вылетело/остановилось (и пользователь не ставил паузу)
+                    if (isSingleVideo && !isPlaybackPaused && !isAutoSwitchingMirror && checks >= 3) {
+                        val psRes = adbClient.execute("ps | grep -i vlc")
+                        val vlcRunning = psRes.getOrNull().orEmpty().contains("vlc")
+                        val stopped = session != null && (session.first == 0 || session.first == 1)
+                        val gone = !vlcRunning
+                        if (stopped || gone) endHits++ else endHits = 0
+                        if (endHits >= 2) {
+                            addLog("VLC остановился/вылетел на ${activePositionSec}с — пробую запасную раздачу")
+                            if (tryAutoSwitchToMirror(torrentHash, file, movie, activePositionSec)) {
+                                break
+                            }
+                            endHits = 0
+                        }
+                    } else if (activeSeriesFiles.size > 1) {
                         val psRes = adbClient.execute("ps | grep -i vlc")
                         val vlcRunning = psRes.getOrNull().orEmpty().contains("vlc")
 
@@ -1652,6 +1877,126 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+    private suspend fun tryAutoSwitchToMirror(
+        failedHash: String,
+        failedFile: TorrentVideoFile,
+        movie: MovieItem,
+        resumeSec: Long
+    ): Boolean {
+        if (isAutoSwitchingMirror) return false
+        isAutoSwitchingMirror = true
+        return try {
+            markBadTorrent(failedHash)
+            if (movie.magnetUrl.isNotBlank()) markBadTorrent(movie.magnetUrl)
+
+            if (autoMirrorRetries >= maxAutoMirrorRetries) {
+                val msg = "Поток остановлен — лимит автопереключений ($maxAutoMirrorRetries) исчерпан"
+                addLog(msg)
+                showMessage(msg)
+                _uiState.value = _uiState.value.copy(
+                    playbackStageBanner = msg,
+                    cinemaStatusMessage = msg,
+                    isPlaying = false
+                )
+                stopPlaybackMonitor()
+                return true
+            }
+
+            _uiState.value = _uiState.value.copy(
+                playbackStageBanner = "Поток завис — ищу запасную раздачу..."
+            )
+
+            val badSet = prefs.badTorrentHashes
+            val currentHashLower = failedHash.lowercase()
+            // 1. Сначала пробуем сохранённые пользователем резервные раздачи (если они не в чёрном списке)
+            val savedBackups = prefs.getBackupMagnets(movie.title, movie.year)
+            val savedBackupCandidate = savedBackups.firstOrNull { mag ->
+                val h = RemotePreferences.extractInfoHash(mag)
+                h != null && h != currentHashLower && !badSet.contains(h)
+            }
+
+            val nextRelease = if (savedBackupCandidate != null) {
+                TorrentRelease(
+                    title = "Резервная раздача • ${movie.title}",
+                    size = "",
+                    seeds = 0,
+                    magnetUrl = savedBackupCandidate
+                )
+            } else {
+                val candidates = TorrentSearchService.searchReleases(
+                    movieTitle = movie.title,
+                    originalTitle = "",
+                    year = movie.year
+                )
+                val sorted = TorrentSearchService.sortReleasesForStation(candidates, badSet)
+                // При автопереключении сначала ищем НЕ-AVI раздачи, и только в крайнем случае AVI
+                sorted.firstOrNull { rel ->
+                    val h = rel.infoHash
+                    rel.magnetUrl.isNotBlank() &&
+                        rel.seeds > 0 &&
+                        !rel.isLegacyAvi &&
+                        h != null &&
+                        h != currentHashLower &&
+                        !badSet.contains(h)
+                } ?: sorted.firstOrNull { rel ->
+                    val h = rel.infoHash
+                    rel.magnetUrl.isNotBlank() &&
+                        rel.seeds > 0 &&
+                        h != null &&
+                        h != currentHashLower &&
+                        !badSet.contains(h)
+                }
+            }
+
+            if (nextRelease == null) {
+                val msg = "Поток завис — запасных рабочих раздач не найдено"
+                addLog(msg)
+                showMessage(msg)
+                _uiState.value = _uiState.value.copy(
+                    playbackStageBanner = msg,
+                    cinemaStatusMessage = msg,
+                    isPlaying = false
+                )
+                stopPlaybackMonitor()
+                return true
+            }
+
+            autoMirrorRetries++
+            val safeResumeSec = (resumeSec - 5L).coerceAtLeast(0L)
+            pendingMirrorResumeSec = safeResumeSec
+
+            val fmtLabel = if (savedBackupCandidate != null) "ваш резерв" else nextRelease.containerBadge.ifBlank { "видео" }
+            val seedsPart = if (nextRelease.seeds > 0) ", ${nextRelease.seeds} сид." else ""
+            val msg = "Поток завис — переключаю на запасную раздачу ($autoMirrorRetries/$maxAutoMirrorRetries, $fmtLabel$seedsPart)"
+            addLog("$msg -> ${nextRelease.title}")
+            showMessage(msg)
+            _uiState.value = _uiState.value.copy(
+                playbackStageBanner = msg,
+                cinemaStatusMessage = msg
+            )
+
+            // Закрываем зависший VLC и выгружаем старую сессию из TorrServer
+            try { adbClient.execute("am force-stop org.videolan.vlc") } catch (_: Exception) {}
+            try { torrServerClient.deleteTorrent(failedHash) } catch (_: Exception) {}
+
+            val mirrorMovie = movie.copy(
+                id = "movie_mirror_${System.currentTimeMillis()}",
+                quality = nextRelease.size,
+                size = nextRelease.size,
+                seeds = nextRelease.seeds,
+                magnetUrl = RuTrackerCollections.appendDefaultTrackers(nextRelease.magnetUrl),
+                description = nextRelease.title
+            )
+            playMovieOnStation(mirrorMovie, isAutoFallback = true)
+            true
+        } catch (e: Exception) {
+            addLog("Ошибка автопереключения на зеркало: ${e.message}")
+            false
+        } finally {
+            isAutoSwitchingMirror = false
+        }
+    }
+
     private fun formatSeconds(totalSec: Long): String {
         val h = totalSec / 3600
         val m = (totalSec % 3600) / 60
@@ -1734,6 +2079,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         torrServerClient.preloadFile(torrentHash, file.id)
 
         bufferingJob = viewModelScope.launch {
+            val myEpoch = playbackEpoch
             val startTime = System.currentTimeMillis()
             var lastKeepAliveTime = startTime
             var lastCacheResetRecoveryTime = 0L
@@ -1741,7 +2087,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             var nearFullZeroSpeedSince = 0L
             var warningShown = false
 
-            while (isActive) {
+            while (isActive && isEpochActive(myEpoch)) {
                 val currentTargetBytes = if (file.isAudio) actualTargetBytes else targetBufferBytes
                 val filled = torrServerClient.getCacheFilled(torrentHash)
                 val liveStats = torrServerClient.getActiveTorrentStats()
@@ -1807,6 +2153,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 delay(500)
             }
 
+            if (!isEpochActive(myEpoch)) return@launch
             launchVlcPlayerDirect(torrentHash, file, movie)
         }
     }
@@ -1818,24 +2165,65 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             cinemaStatusMessage = "Запуск «${file.name}» на телевизоре..."
         )
 
-        val savedPosSec = historyRepo.getFilePositionSec(torrentHash, file.id)
-        val posExtra = if (savedPosSec > 15L) "--ei position ${savedPosSec * 1000L} " else ""
-        val cacheExtra = "--ei network-caching 15000 --es extra_network_caching 15000 "
+        val savedPosSec = pendingMirrorResumeSec?.also { pendingMirrorResumeSec = null }
+            ?: historyRepo.getFilePositionSec(torrentHash, file.id)
+        val posExtra = if (savedPosSec > 10L) "--el position ${savedPosSec * 1000L} " else ""
+        val cacheExtra = "--ei network-caching 8000 --es extra_network_caching 8000 "
         val streamUrl = torrServerClient.getStreamUrl(torrentHash, file.id)
 
-        // Запуск VLC плеера напрямую: для аудио передаем audio/*, для видео video/*
+        // Перед запуском нового файла обязательно закрываем старый процесс VLC:
+        // 1) VLC на Станции часто игнорирует новый VIEW-intent поверх уже играющего фильма;
+        // 2) Проверка появления окна иначе засчитывает старый фильм;
+        // 3) Это сразу освобождает 150–200 МБ ОЗУ, накопленных прошлым фильмом.
         val mimeType = if (file.isAudio) "audio/*" else "video/*"
-        val adbCmd = "(svc power stayon true; echo 0 > /data/local/tmp/current_radio_active; settings put secure screensaver_enabled 0; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; input keyevent 224) >/dev/null 2>&1 & " +
-            "am start -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"$mimeType\" $posExtra$cacheExtra"
-        var adbResult = adbClient.execute(adbCmd)
+        try {
+            adbClient.execute("am force-stop org.videolan.vlc")
+            delay(600)
+        } catch (_: Exception) {}
 
-        if (!adbResult.isSuccess) {
-            adbResult = adbClient.execute("am start -a android.intent.action.VIEW -d \"$streamUrl\" -t \"$mimeType\" -p org.videolan.vlc $posExtra$cacheExtra")
+        val prepCmd = "(svc power stayon true; echo 0 > /data/local/tmp/current_radio_active; settings put secure screensaver_enabled 0; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; input keyevent 224; /system/bin/sh /data/torrserver/quasar_stop_music.sh >/dev/null 2>&1) >/dev/null 2>&1 & "
+        val launchPrimaryCmd = prepCmd +
+            "am start --activity-clear-task -n org.videolan.vlc/.StartActivity -a android.intent.action.VIEW -d \"$streamUrl\" -t \"$mimeType\" $posExtra$cacheExtra"
+        val launchFallbackCmd =
+            "am start --activity-clear-task -a android.intent.action.VIEW -d \"$streamUrl\" -t \"$mimeType\" -p org.videolan.vlc $posExtra$cacheExtra"
+
+        var verifiedOnTv = false
+        var lastErrorMsg = ""
+        val maxAttempts = 3
+        for (attempt in 1..maxAttempts) {
+            val statusText = if (attempt == 1) {
+                "Запускаю «${file.name}» на ТВ..."
+            } else {
+                "VLC не открылся — повторяю запуск ($attempt/$maxAttempts)..."
+            }
+            _uiState.value = _uiState.value.copy(
+                cinemaStatusMessage = statusText,
+                playbackStageBanner = statusText
+            )
+
+            val cmdToRun = if (attempt % 2 == 1) launchPrimaryCmd else launchFallbackCmd
+            val adbResult = adbClient.execute(cmdToRun)
+            if (!adbResult.isSuccess) {
+                lastErrorMsg = adbResult.exceptionOrNull()?.message ?: "ошибка ADB"
+                addLog("ADB launch attempt $attempt FAIL: $lastErrorMsg")
+                delay(1200)
+                continue
+            }
+
+            // Реально проверяем на ТВ, что окно VLC появилось (а не просто доверяем ответу am start)
+            delay(2300)
+            val winCheck = adbClient.execute("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'")
+            val winOut = winCheck.getOrNull().orEmpty()
+            if (winOut.contains("org.videolan.vlc")) {
+                verifiedOnTv = true
+                addLog("ADB launch VERIFIED on TV (attempt $attempt): ${file.name}")
+                break
+            }
+            addLog("ADB launch attempt $attempt NOT visible on TV yet")
+            lastErrorMsg = "окно VLC не появилось на ТВ"
         }
 
-        if (adbResult.isSuccess) {
-            val out = adbResult.getOrNull().orEmpty()
-            addLog("ADB launch OK: ${file.name} (${out.take(80)})")
+        if (verifiedOnTv) {
             activePositionSec = savedPosSec
             isPlaybackPaused = false
             historyRepo.savePlaybackProgress(torrentHash, file.id, file.name, savedPosSec)
@@ -1854,9 +2242,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             historyRepo.addToHistory(updatedMovie)
 
             val okMsg = if (savedPosSec > 15L) {
-                "«${file.name}» запущено (с ${formatSeconds(savedPosSec)})!"
+                "Запущено на ТВ (с ${formatSeconds(savedPosSec)})"
             } else {
-                "«${file.name}» запущено на телевизоре!"
+                "Запущено на ТВ"
             }
             val hasMultipleEpisodes = activeSeriesFiles.size > 1
             val epName = if (hasMultipleEpisodes) file.name else null
@@ -1874,16 +2262,18 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 hasPrevEpisode = canPrev,
                 cinemaMovies = if (_uiState.value.selectedCinemaCategory == "🕒 История") historyRepo.getHistory() else _uiState.value.cinemaMovies,
                 cinemaStatusMessage = okMsg,
+                playbackStageBanner = null,
                 lastMessage = okMsg
             )
             startPlaybackMonitor(torrentHash, file, movie)
         } else {
-            val adbErr = adbResult.exceptionOrNull()?.message ?: "неизвестно"
-            addLog("ADB launch FAIL: $adbErr")
-            val errMsg = "Ошибка запуска плеера: $adbErr"
+            val errMsg = "Не удалось открыть VLC на ТВ ($lastErrorMsg). Попробуйте ещё раз."
+            addLog("ADB launch FAILED after $maxAttempts attempts: $lastErrorMsg")
             _uiState.value = _uiState.value.copy(
                 isCinemaLoading = false,
+                isPlaying = false,
                 cinemaStatusMessage = errMsg,
+                playbackStageBanner = errMsg,
                 lastMessage = errMsg
             )
         }
@@ -1956,21 +2346,148 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun stopCinemaAndReturnAlice(cleanMemory: Boolean = true) {
         vibrate(50)
+        playbackEpoch++
+        isStoppingPlayback = true
+        stopPlaybackMonitor()
+        bufferingJob?.cancel()
+        bufferingJob = null
+        activeSeriesHash = null
+        activeSeriesMovie = null
+        activeSeriesFiles = emptyList()
+        activeSeriesIndex = -1
+        isPlaybackPaused = false
         _uiState.value = _uiState.value.copy(
+            isCinemaLoading = false,
             activeMoviePlaying = null,
+            torrServerLiveStats = null,
+            bufferingStatus = BufferingStatus(),
             hasSeries = false,
             currentEpisodeTitle = null,
             hasNextEpisode = false,
             hasPrevEpisode = false,
-            isPlaying = false
+            isPlaying = false,
+            lowMemoryWarningMb = null,
+            playbackStageBanner = if (cleanMemory) "Останавливаю VLC, очищаю TorrServer и память..." else "Останавливаю VLC и возвращаюсь к Алисе...",
+            cinemaStatusMessage = if (cleanMemory) "Останавливаю VLC, очищаю TorrServer и память..." else "Останавливаю VLC и возвращаюсь к Алисе..."
         )
-        launchAlice()
-        if (cleanMemory) {
-            cleanStationMemory()
+        viewModelScope.launch {
+            try {
+                adbClient.execute("am force-stop org.videolan.vlc; (sh /data/local/tmp/quasar_stop_music.sh) >/dev/null 2>&1 &")
+                cleanupAllOtherTorrents(keepHash = null)
+                launchAlice()
+                if (cleanMemory) {
+                    val res = adbClient.execute("su 0 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; am kill-all'; grep MemFree /proc/meminfo")
+                    val freeLine = res.getOrNull().orEmpty().lines().firstOrNull { it.startsWith("MemFree:") }
+                    val freeMb = freeLine?.replace("MemFree:", "")?.replace("kB", "")?.trim()?.toIntOrNull()?.div(1024) ?: 0
+                    val doneMsg = if (freeMb > 0) "Остановлено — свободно $freeMb МБ" else "Остановлено и память очищена"
+                    _uiState.value = _uiState.value.copy(
+                        isCleaningMemory = false,
+                        torrServerLiveStats = null,
+                        playbackStageBanner = doneMsg,
+                        cinemaStatusMessage = doneMsg,
+                        lastMessage = doneMsg
+                    )
+                } else {
+                    val doneMsg = "Остановлено, возврат к Алисе"
+                    _uiState.value = _uiState.value.copy(
+                        playbackStageBanner = doneMsg,
+                        cinemaStatusMessage = doneMsg,
+                        lastMessage = doneMsg
+                    )
+                }
+            } finally {
+                isStoppingPlayback = false
+            }
         }
     }
 
     // Быстрая очистка кэша и оперативной памяти Станции (1 клик)
+    private suspend fun readStationFreeMemoryMb(): Int? {
+        val res = adbClient.execute("grep MemFree /proc/meminfo")
+        if (!res.isSuccess) return null
+        val line = res.getOrNull().orEmpty().lines().firstOrNull { it.startsWith("MemFree:") } ?: return null
+        val kb = line.replace("MemFree:", "").replace("kB", "").trim().toIntOrNull() ?: return null
+        return kb / 1024
+    }
+
+    private suspend fun checkAndProtectStationMemory() {
+        val freeMb = readStationFreeMemoryMb() ?: return
+        if (freeMb >= 70) {
+            if (_uiState.value.lowMemoryWarningMb != null) {
+                _uiState.value = _uiState.value.copy(lowMemoryWarningMb = null)
+            }
+            return
+        }
+
+        val nowMs = System.currentTimeMillis()
+        var currentFreeMb = freeMb
+        if (freeMb < autoCleanThresholdMb && (nowMs - lastAutoCleanTimeMs >= autoCleanCooldownMs)) {
+            lastAutoCleanTimeMs = nowMs
+            addLog("Мало ОЗУ (${freeMb} МБ) — запускаю тихую автоочистку кэша")
+            _uiState.value = _uiState.value.copy(
+                playbackStageBanner = "Мало памяти ($freeMb МБ) — тихо очищаю кэш..."
+            )
+            adbClient.execute("su 0 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; am kill-all'")
+            val afterMb = readStationFreeMemoryMb()
+            if (afterMb != null) {
+                currentFreeMb = afterMb
+                val doneText = "Фоновая очистка завершена: свободно $afterMb МБ"
+                addLog(doneText)
+                _uiState.value = _uiState.value.copy(
+                    playbackStageBanner = doneText,
+                    lowMemoryWarningMb = if (afterMb < criticalMemoryThresholdMb) afterMb else null
+                )
+            }
+            return
+        }
+
+        if (currentFreeMb < criticalMemoryThresholdMb) {
+            _uiState.value = _uiState.value.copy(lowMemoryWarningMb = currentFreeMb)
+        }
+    }
+
+    // Бережный перезапуск только VLC и TorrServer (без перезагрузки всей станции) для освобождения ~350 МБ ОЗУ
+    fun restartVlcAndTorrServer() {
+        vibrate(50)
+        stopPlaybackMonitor()
+        _uiState.value = _uiState.value.copy(
+            isCleaningMemory = true,
+            isPlaying = false,
+            playbackStageBanner = "Перезапускаю VLC и TorrServer для освобождения памяти...",
+            cinemaStatusMessage = "Перезапускаю VLC и TorrServer для освобождения памяти..."
+        )
+        viewModelScope.launch {
+            try {
+                adbClient.execute("am force-stop org.videolan.vlc")
+                adbClient.execute("su 0 sh -c 'pkill -f torrserver_service.sh; pkill -9 torrserver; sleep 1; /system/bin/busybox-smp setsid /data/local/bin/torrserver_service.sh </dev/null >/dev/null 2>&1 & sleep 3; sync; echo 3 > /proc/sys/vm/drop_caches; am kill-all'")
+                val freeMb = readStationFreeMemoryMb()
+                val msg = if (freeMb != null) {
+                    "VLC и TorrServer перезапущены (свободно $freeMb МБ). Можно продолжить фильм."
+                } else {
+                    "VLC и TorrServer перезапущены. Можно продолжить фильм."
+                }
+                addLog(msg)
+                _uiState.value = _uiState.value.copy(
+                    isCleaningMemory = false,
+                    lowMemoryWarningMb = null,
+                    activeMoviePlaying = null,
+                    isPlaying = false,
+                    playbackStageBanner = msg,
+                    cinemaStatusMessage = msg,
+                    lastMessage = msg
+                )
+            } catch (e: Exception) {
+                val errMsg = "Ошибка перезапуска плеера: ${e.message}"
+                _uiState.value = _uiState.value.copy(
+                    isCleaningMemory = false,
+                    playbackStageBanner = errMsg,
+                    cinemaStatusMessage = errMsg,
+                    lastMessage = errMsg
+                )
+            }
+        }
+    }
+
     fun cleanStationMemory() {
         vibrate(40)
         _uiState.value = _uiState.value.copy(
@@ -1998,6 +2515,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 _uiState.value = _uiState.value.copy(
                     isCleaningMemory = false,
+                    playbackStageBanner = msg,
+                    cinemaStatusMessage = msg,
                     lastMessage = msg
                 )
             } catch (e: Exception) {
@@ -2163,36 +2682,163 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun isWeakHistoryTitle(raw: String): Boolean {
+        val clean = raw.trim().lowercase().removeSuffix(".torrent")
+        if (clean.length < 3) return true
+        val generic = setOf(
+            "tracker", "rutracker", "rutor", "torrent", "upload", "movie", "film",
+            "video", "audio", "unknown", "download", "раздача", "фильм", "видео",
+            "раздача со станции"
+        )
+        if (clean in generic) return true
+        if (Regex("^[a-f0-9]{16,40}$").matches(clean)) return true
+        if (Regex("^rutracker[_\\s-]*\\d+$").matches(clean)) return true
+        return false
+    }
+
+    private fun prettifyReleaseTitle(raw: String): String {
+        val noExt = raw.trim()
+            .replace(Regex("\\.(mkv|mp4|avi|ts|mov|m2ts|webm|wmv|flv|flac|mp3|m4a|wav|aac|ogg|ape|torrent)$", RegexOption.IGNORE_CASE), "")
+        return noExt
+            .replace('_', ' ')
+            .replace(Regex("(?<=\\S)\\.(?=\\S)"), " ")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+    }
+
+    private fun extractYearFromText(text: String): String {
+        val match = Regex("\\b(19[5-9]\\d|20[0-3]\\d)\\b").find(text)
+        return match?.value.orEmpty()
+    }
+
+    private fun extractQualityFromText(text: String): String {
+        val lower = text.lowercase()
+        return when {
+            lower.contains("2160p") || lower.contains("4k") || lower.contains("uhd") -> "4K"
+            lower.contains("1080p") || lower.contains("fullhd") || lower.contains("fhd") -> "1080p"
+            lower.contains("720p") -> "720p"
+            lower.contains("480p") -> "480p"
+            lower.contains("flac") -> "FLAC"
+            lower.contains("mp3") -> "MP3"
+            lower.contains("bdrip") || lower.contains("bluray") || lower.contains("bdremux") -> "BDRip"
+            lower.contains("web-dl") || lower.contains("webdl") || lower.contains("webrip") -> "WEB-DL"
+            lower.contains("hdrip") -> "HDRip"
+            else -> ""
+        }
+    }
+
+    // Автоматически чиним уже попавшие в историю старые записи с мусорным именем (например, "tracker")
+    private fun enrichWeakHistoryFromSnapshot(torrents: List<TorrServerClient.StoredTorrentInfo>) {
+        val currentHistory = historyRepo.getHistory()
+        if (currentHistory.isEmpty()) return
+        val byHash = torrents.associateBy { it.hash.lowercase() }
+        var changed = false
+        for (existing in currentHistory) {
+            if (!isWeakHistoryTitle(existing.title)) continue
+            val hash = extractHashAny(existing) ?: continue
+            val info = byHash[hash] ?: continue
+            if (isWeakHistoryTitle(info.title)) continue
+            val prettyTitle = prettifyReleaseTitle(info.title)
+            if (prettyTitle.isBlank()) continue
+            val year = existing.year.ifBlank { extractYearFromText(info.title) }
+            val quality = if (existing.quality.isBlank() || existing.quality == "HD") {
+                extractQualityFromText(info.title).ifBlank { existing.quality }
+            } else existing.quality
+            val sizeStr = existing.size.ifBlank { formatTorrentSize(info.sizeBytes) }
+            val desc = if (info.filesCount > 1) "${info.filesCount} файлов" else existing.description
+            historyRepo.addToHistory(
+                existing.copy(
+                    title = prettyTitle,
+                    year = year,
+                    quality = quality,
+                    size = sizeStr,
+                    seeds = maxOf(existing.seeds, info.totalPeers.coerceAtLeast(0)),
+                    description = desc
+                )
+            )
+            changed = true
+        }
+        if (changed && _uiState.value.selectedCinemaCategory == "🕒 История") {
+            _uiState.value = _uiState.value.copy(cinemaMovies = historyRepo.getHistory())
+        }
+    }
+
     // Если раздача запущена на Станции (например, с другого смартфона) — автоматически подтягиваем её в историю
+    // с понятным именем, годом, качеством и описанием (и заодно чиним старые записи с именем "tracker")
     private fun syncActiveTorrentToHistory(liveStats: TorrServerClient.ActiveTorrentStats) {
         val hash = liveStats.hash.trim().lowercase()
         if (hash.isBlank()) return
         lastSyncedActiveHash = hash
         if (dismissedHistoryHashes.contains(hash)) return
 
-        val currentHistory = historyRepo.getHistory()
-        val alreadyExists = currentHistory.any { existing ->
-            extractHashAny(existing) == hash
+        val rawBestName = when {
+            liveStats.title.isNotBlank() && !isWeakHistoryTitle(liveStats.title) -> liveStats.title
+            liveStats.fileName.isNotBlank() && !isWeakHistoryTitle(liveStats.fileName) -> liveStats.fileName
+            else -> ""
         }
-        if (alreadyExists) return
+        val prettyTitle = prettifyReleaseTitle(rawBestName)
+        val combinedMeta = "${liveStats.title} ${liveStats.fileName}"
+        val extractedYear = extractYearFromText(combinedMeta)
+        val extractedQuality = extractQualityFromText(combinedMeta)
+        val sizeStr = formatTorrentSize(liveStats.torrentSizeBytes)
 
-        val title = liveStats.title.ifBlank { liveStats.fileName }.ifBlank { "Раздача со Станции" }
-        val desc = liveStats.fileName
-            .takeIf { it.isNotBlank() && it != title }
-            ?.let { "Запущено на Станции • $it" }
-            ?: "Запущено на Станции"
+        val currentHistory = historyRepo.getHistory()
+        val existing = currentHistory.firstOrNull { extractHashAny(it) == hash }
+
+        if (existing != null) {
+            // Если старая запись имеет мусорное имя (например, "tracker") или пустые метаданные — обогащаем её!
+            val shouldRename = isWeakHistoryTitle(existing.title) && prettyTitle.isNotBlank()
+            val shouldFillYear = existing.year.isBlank() && extractedYear.isNotBlank()
+            val shouldFillSize = existing.size.isBlank() && sizeStr.isNotBlank()
+            val shouldFillQuality = (existing.quality.isBlank() || existing.quality == "HD") && extractedQuality.isNotBlank()
+            if (shouldRename || shouldFillYear || shouldFillSize || shouldFillQuality) {
+                val updatedDesc = if (liveStats.filesCount > 1 && liveStats.fileName.isNotBlank()) {
+                    "${liveStats.filesCount} файлов · ${prettifyReleaseTitle(liveStats.fileName)}"
+                } else if (existing.description.isBlank() || existing.description == "Запущено на Станции") {
+                    liveStats.fileName.takeIf { it.isNotBlank() && !isWeakHistoryTitle(it) }
+                        ?.let { prettifyReleaseTitle(it) }
+                        ?: existing.description
+                } else {
+                    existing.description
+                }
+                val enriched = existing.copy(
+                    title = if (shouldRename) prettyTitle else existing.title,
+                    year = existing.year.ifBlank { extractedYear },
+                    size = existing.size.ifBlank { sizeStr },
+                    quality = if (shouldFillQuality) extractedQuality else existing.quality,
+                    seeds = maxOf(existing.seeds, liveStats.totalPeers.coerceAtLeast(0)),
+                    description = updatedDesc
+                )
+                historyRepo.addToHistory(enriched)
+                if (_uiState.value.selectedCinemaCategory == "🕒 История") {
+                    _uiState.value = _uiState.value.copy(cinemaMovies = historyRepo.getHistory())
+                }
+            }
+            return
+        }
+
+        val finalTitle = prettyTitle.ifBlank { "Раздача ${hash.take(8)}" }
+        val descParts = mutableListOf<String>()
+        if (liveStats.filesCount > 1) descParts.add("${liveStats.filesCount} файлов")
+        val prettyFile = prettifyReleaseTitle(liveStats.fileName)
+        if (prettyFile.isNotBlank() && !isWeakHistoryTitle(prettyFile) && !prettyFile.equals(finalTitle, ignoreCase = true)) {
+            descParts.add(prettyFile)
+        }
+        val desc = if (descParts.isNotEmpty()) descParts.joinToString(" · ") else "Запущено на Станции"
+
         val item = MovieItem(
             id = "remote_$hash",
-            title = title,
-            quality = "HD",
-            size = formatTorrentSize(liveStats.torrentSizeBytes),
+            title = finalTitle,
+            year = extractedYear,
+            quality = extractedQuality.ifBlank { "HD" },
+            size = sizeStr,
             seeds = liveStats.totalPeers.coerceAtLeast(0),
             magnetUrl = "magnet:?xt=urn:btih:$hash",
             category = "История",
             description = desc
         )
         historyRepo.addToHistory(item)
-        addLog("Подтянута активная раздача со Станции в историю: $title")
+        addLog("Подтянута активная раздача со Станции в историю: $finalTitle")
         if (_uiState.value.selectedCinemaCategory == "🕒 История") {
             _uiState.value = _uiState.value.copy(
                 cinemaMovies = historyRepo.getHistory()
@@ -2921,7 +3567,42 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         )
         if (asLater) {
             historyRepo.addToWatchLater(item)
-            showMessage("«${movie.title}» добавлено в «Смотреть позже»")
+            val existingBackups = prefs.getBackupHashes(movie.title, movie.releaseYear)
+            if (existingBackups.isNotEmpty()) {
+                showMessage("«${movie.title}» добавлено в «Смотреть позже» (в резерве: ${existingBackups.size})")
+            } else {
+                showMessage("«${movie.title}» добавлено в «Смотреть позже» — ищу резервные раздачи...")
+                viewModelScope.launch {
+                    val found = if (_uiState.value.selectedCatalogMovie?.id == movie.id && _uiState.value.movieReleases.isNotEmpty()) {
+                        _uiState.value.movieReleases
+                    } else {
+                        TorrentSearchService.searchReleases(movie.title, movie.originalTitle, movie.releaseYear)
+                    }
+                    val sorted = TorrentSearchService.sortReleasesForStation(found, prefs.badTorrentHashes)
+                    val nonAviBackups = sorted
+                        .filter { it.magnetUrl.startsWith("magnet:?") && it.seeds > 0 && !it.isLegacyAvi }
+                        .take(2)
+                        .map { it.magnetUrl }
+                    val autoBackups = if (nonAviBackups.isNotEmpty()) {
+                        nonAviBackups
+                    } else {
+                        sorted
+                            .filter { it.magnetUrl.startsWith("magnet:?") && it.seeds > 0 }
+                            .take(2)
+                            .map { it.magnetUrl }
+                    }
+                    if (autoBackups.isNotEmpty()) {
+                        prefs.saveBackupMagnets(movie.title, movie.releaseYear, autoBackups)
+                        val hashes = prefs.getBackupHashes(movie.title, movie.releaseYear)
+                        if (_uiState.value.selectedCatalogMovie?.id == movie.id) {
+                            _uiState.value = _uiState.value.copy(selectedBackupHashes = hashes)
+                        }
+                        showMessage("Сохранено в «Смотреть позже» + подобрано резервных раздач: ${hashes.size}")
+                    } else {
+                        showMessage("«${movie.title}» добавлено в «Смотреть позже»")
+                    }
+                }
+            }
         } else {
             historyRepo.addToFavorites(item)
             showMessage("«${movie.title}» добавлено в закладки Кинозала")
@@ -2982,6 +3663,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             selectedCatalogMovie = movie,
             isLoadingReleases = true,
             movieReleases = emptyList(),
+            selectedBackupHashes = prefs.getBackupHashes(movie.title, movie.releaseYear),
             releasesError = null,
             currentMovieReviews = emptyList(),
             isLoadingReviews = isRuTracker
@@ -3008,13 +3690,15 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch {
-            val list = TorrentSearchService.searchReleases(
+            val rawList = TorrentSearchService.searchReleases(
                 movieTitle = movie.title,
                 originalTitle = movie.originalTitle,
                 year = movie.releaseYear
-            ).toMutableList()
+            )
+            val badHashes = prefs.badTorrentHashes
+            val list = TorrentSearchService.sortReleasesForStation(rawList, badHashes).toMutableList()
 
-            // Если фильм получен из RuTracker и есть куки, добавляем прямую раздачу на первое место
+            // Если фильм получен из RuTracker и есть куки, добавляем прямую раздачу на первое место (если она не помечена как сбойная)
             if (isRuTracker && hasRuTrackerAuthCookies()) {
                 val ruRelease = TorrentRelease(
                     title = "⚡ Раздача с RuTracker [${movie.genre}]",
@@ -3027,10 +3711,23 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
             _uiState.value = _uiState.value.copy(
                 movieReleases = list,
+                badTorrentHashes = badHashes,
                 isLoadingReleases = false,
                 releasesError = if (list.isEmpty()) "Раздач для «${movie.title}» не найдено" else null
             )
         }
+    }
+
+    fun toggleReleaseAsBackup(movie: MovieCatalogItem, release: TorrentRelease) {
+        if (!release.magnetUrl.startsWith("magnet:?")) return
+        vibrate(25)
+        val updated = prefs.toggleBackupMagnet(movie.title, movie.releaseYear, release.magnetUrl)
+        val added = release.infoHash?.let { updated.contains(it) } == true
+        _uiState.value = _uiState.value.copy(selectedBackupHashes = updated)
+        showMessage(
+            if (added) "Добавлено в резерв (${updated.size}/3) для «${movie.title}»"
+            else "Убрано из резерва для «${movie.title}»"
+        )
     }
 
     fun dismissMovieReleases() {
@@ -3038,6 +3735,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value = _uiState.value.copy(
             selectedCatalogMovie = null,
             movieReleases = emptyList(),
+            selectedBackupHashes = emptySet(),
             isLoadingReleases = false,
             releasesError = null,
             currentMovieReviews = emptyList(),

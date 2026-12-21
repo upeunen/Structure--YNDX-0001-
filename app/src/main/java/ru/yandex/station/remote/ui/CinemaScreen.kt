@@ -132,36 +132,18 @@ fun CinemaScreen(
                 title = {
                     Column {
                         Text(
-                            text = "🎬 Кинозал",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "Кинозал",
+                            style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clickable { viewModel.checkConnection() }
-                                .padding(top = 2.dp, end = 8.dp, bottom = 2.dp)
-                        ) {
-                            val (dotColor, statusText) = when (uiState.connectionStatus) {
-                                StationConnectionStatus.CONNECTED -> StatusGreen to "На связи (${uiState.ip})"
-                                StationConnectionStatus.CHECKING -> AccentYandex to "Проверка связи..."
-                                StationConnectionStatus.UNAVAILABLE -> StatusRed to "Не в сети (${uiState.ip})"
-                                StationConnectionStatus.IDLE -> TextSecondary to uiState.ip
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = statusText,
-                                fontSize = 12.sp,
-                                color = TextSecondary
-                            )
-                        }
+                        StationStatusPill(
+                            connectionStatus = uiState.connectionStatus,
+                            ip = uiState.ip,
+                            pingMs = uiState.lastPingMs,
+                            isTorrServerOnline = uiState.isTorrServerOnline,
+                            showTorrServerBadge = true,
+                            onClick = { viewModel.checkConnection() }
+                        )
                     }
                 },
                 actions = {
@@ -182,52 +164,6 @@ fun CinemaScreen(
                                 tint = TextSecondary
                             )
                         }
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenShowcase,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = DarkSurfaceElevated,
-                            contentColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = AccentYandex
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Витрина",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenCollections,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = DarkSurfaceElevated,
-                            contentColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.VideoLibrary,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = AccentYandex
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "RuTracker",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
@@ -252,51 +188,70 @@ fun CinemaScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
 
-                // Кнопки быстрой вставки Magnet и выбора .torrent файла
+                // Сетка из 4 стильных плиток быстрых действий (2×2)
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = clipboard.primaryClip
-                                if (clip != null && clip.itemCount > 0) {
-                                    val text = clip.getItemAt(0).text?.toString() ?: ""
-                                    if (text.startsWith("magnet:?")) {
-                                        viewModel.playMagnetUrl(text)
-                                    } else {
-                                        viewModel.showMessage("В буфере нет magnet-ссылки")
-                                    }
-                                } else {
-                                    viewModel.showMessage("Буфер обмена пуст")
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                            modifier = Modifier.weight(1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Вставить Magnet", fontSize = 12.sp)
+                            CinemaActionTile(
+                                icon = Icons.Default.AutoAwesome,
+                                iconTint = AccentYandex,
+                                iconBg = AccentYandexSoft,
+                                title = "Витрина",
+                                subtitle = "Подборки и новинки",
+                                modifier = Modifier.weight(1f),
+                                onClick = onOpenShowcase
+                            )
+                            CinemaActionTile(
+                                icon = Icons.Default.VideoLibrary,
+                                iconTint = AccentBlue,
+                                iconBg = AccentBlueSoft,
+                                title = "RuTracker",
+                                subtitle = "Поиск и раздачи",
+                                modifier = Modifier.weight(1f),
+                                onClick = onOpenCollections
+                            )
                         }
-
-                        Button(
-                            onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = DarkSurfaceElevated,
-                                contentColor = TextPrimary
-                            ),
-                            modifier = Modifier.weight(1f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(".torrent файл", fontSize = 12.sp)
+                            CinemaActionTile(
+                                icon = Icons.Default.Link,
+                                iconTint = StatusGreen,
+                                iconBg = StatusGreenSoft,
+                                title = "Magnet",
+                                subtitle = "Из буфера обмена",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val clip = clipboard.primaryClip
+                                    if (clip != null && clip.itemCount > 0) {
+                                        val text = clip.getItemAt(0).text?.toString() ?: ""
+                                        if (text.startsWith("magnet:?")) {
+                                            viewModel.playMagnetUrl(text)
+                                        } else {
+                                            viewModel.showMessage("В буфере нет magnet-ссылки")
+                                        }
+                                    } else {
+                                        viewModel.showMessage("Буфер обмена пуст")
+                                    }
+                                }
+                            )
+                            CinemaActionTile(
+                                icon = Icons.Default.FileOpen,
+                                iconTint = TextPrimary,
+                                iconBg = DarkSurfaceElevated,
+                                title = ".torrent файл",
+                                subtitle = "Открыть с телефона",
+                                modifier = Modifier.weight(1f),
+                                onClick = { filePickerLauncher.launch(arrayOf("*/*")) }
+                            )
                         }
                     }
                 }
@@ -320,8 +275,10 @@ fun CinemaScreen(
                     }
                 }
 
-                // Живая строка активного файла с TorrServer на Станции
-                uiState.torrServerLiveStats?.let { stats ->
+                // Живая телеметрия активного фильма с TorrServer (только если есть активный фильм — без чужих названий)
+                val activeStats = uiState.torrServerLiveStats
+                if (uiState.activeMoviePlaying != null && activeStats != null) {
+                    val stats = activeStats
                     item {
                         val speedText = if (stats.downloadSpeedBytes >= 1024L * 1024L) {
                             String.format(java.util.Locale.US, "%.1f МБ/с", stats.downloadSpeedBytes / (1024.0 * 1024.0))
@@ -335,22 +292,15 @@ fun CinemaScreen(
                             border = androidx.compose.foundation.BorderStroke(1.dp, StatusGreen.copy(alpha = 0.5f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "⚡ В работе на Станции: ${stats.fileName}",
+                                    text = "⚡ Пиры: ${stats.activePeers}/${stats.totalPeers} • Скорость: $speedText • Буфер: $bufMb",
                                     color = StatusGreen,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Пиры: ${stats.activePeers}/${stats.totalPeers} • Скорость: $speedText • Буфер: $bufMb",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
@@ -469,61 +419,93 @@ fun CinemaScreen(
                         }
                     }
                 } else {
+                    val activeHash = uiState.torrServerLiveStats?.hash?.lowercase().orEmpty()
                     itemsIndexed(
                         items = filteredMovies,
                         key = { index, movie -> "${movie.id}_${movie.magnetUrl.hashCode()}_$index" }
                     ) { _, movie ->
+                        val isPlayingNow = activeHash.isNotBlank() && (
+                            movie.magnetUrl.contains(activeHash, ignoreCase = true) ||
+                            movie.id.endsWith(activeHash, ignoreCase = true)
+                        )
                         CinemaMovieCard(
                             movie = movie,
+                            isPlayingNow = isPlayingNow,
                             onPlay = { viewModel.playMovieOnStation(movie) },
                             onDelete = { movieToDelete = movie }
                         )
                     }
                 }
 
-                // Отступ снизу для панели плеера
+                // Отступ снизу для панели плеера и кнопки «Пульт»
                 item {
-                    Spacer(modifier = Modifier.height(72.dp))
+                    Spacer(modifier = Modifier.height(86.dp))
                 }
             }
 
-            // Тонкая компактная полоска плеера внизу экрана во время воспроизведения
-            val activeCinemaTitle = uiState.activeMoviePlaying?.title ?: uiState.torrServerLiveStats?.title
+            // Стильный стеклянный мини-плеер внизу экрана во время воспроизведения (строго один источник правды)
+            val activeCinemaTitle = uiState.activeMoviePlaying?.title
             if (activeCinemaTitle != null) {
+                val stats = uiState.torrServerLiveStats
+                val miniSubtitle = if (stats != null) {
+                    val speedMb = stats.downloadSpeedBytes / (1024.0 * 1024.0)
+                    val speedLabel = if (speedMb >= 0.1) String.format(java.util.Locale.US, "%.1f МБ/с", speedMb)
+                    else "${stats.downloadSpeedBytes / 1024} КБ/с"
+                    "На Станции · $speedLabel · пиры ${stats.activePeers}/${stats.totalPeers}"
+                } else {
+                    "Воспроизводится на Станции"
+                }
                 Surface(
-                    color = Color(0xF018181A),
-                    shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, AccentYandex.copy(alpha = 0.4f)),
+                    color = DarkSurfaceGlass,
+                    shape = RoundedCornerShape(18.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AccentYandex.copy(alpha = 0.45f)),
+                    shadowElevation = 10.dp,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                         .align(Alignment.BottomCenter)
                         .clickable { viewModel.openRemoteModal() }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Movie,
-                            contentDescription = null,
-                            tint = AccentYandex,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = activeCinemaTitle,
-                            color = TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AccentYandexSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = AccentYandex,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeCinemaTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = miniSubtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AccentYandex.copy(alpha = 0.9f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         IconButton(
                             onClick = { viewModel.stopCinemaAndReturnAlice(cleanMemory = true) },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -539,33 +521,155 @@ fun CinemaScreen(
     }
 }
 
-// Карточка фильма в истории просмотров / закладках Кинозала
+// Компактная плитка быстрого действия в шапке Кинозала
+@Composable
+private fun CinemaActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = DarkSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+// Карточка фильма/раздачи в истории просмотров и закладках Кинозала
 @Composable
 fun CinemaMovieCard(
     movie: MovieItem,
+    isPlayingNow: Boolean = false,
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val lowerMeta = "${movie.title} ${movie.description}".lowercase()
+    val isAudio = listOf(".flac", ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".ape", "дискография", "album", "ost").any { lowerMeta.contains(it) }
+    val resumeLabel = if (movie.description.startsWith("Продолжить с ")) {
+        movie.description.substringBefore(" •").trim()
+    } else null
+    val cardBorderColor = if (isPlayingNow) AccentYandex.copy(alpha = 0.7f) else DarkBorder
+
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = DarkSurface),
+        border = androidx.compose.foundation.BorderStroke(if (isPlayingNow) 1.5.dp else 1.dp, cardBorderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                Text(
-                    text = movie.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isPlayingNow) AccentYandexSoft else DarkSurfaceElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlayingNow) Icons.Default.GraphicEq else if (isAudio) Icons.Default.MusicNote else Icons.Default.Movie,
+                        contentDescription = null,
+                        tint = if (isPlayingNow) AccentYandex else if (isAudio) AccentBlue else TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    if (isPlayingNow) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = AccentYandexSoft,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = "● Сейчас играет",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AccentYandex,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (resumeLabel != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = AccentBlueSoft,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = "⏱ $resumeLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AccentBlue,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = movie.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (movie.description.isNotBlank()) {
+                        Text(
+                            text = movie.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onDelete,
                     modifier = Modifier.size(40.dp)
@@ -579,17 +683,6 @@ fun CinemaMovieCard(
                 }
             }
 
-            if (movie.description.isNotBlank()) {
-                Text(
-                    text = movie.description,
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
@@ -598,34 +691,28 @@ fun CinemaMovieCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (movie.quality.isNotBlank()) {
+                        MetaBadge(
+                            text = movie.quality,
+                            bgColor = AccentBlueSoft,
+                            textColor = AccentBlue
+                        )
+                    }
                     if (movie.size.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = DarkSurfaceElevated
-                        ) {
-                            Text(
-                                text = movie.size,
-                                fontSize = 10.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        MetaBadge(text = movie.size)
                     }
                     if (movie.year.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = DarkSurfaceElevated
-                        ) {
-                            Text(
-                                text = movie.year,
-                                fontSize = 10.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        MetaBadge(text = movie.year)
+                    }
+                    if (movie.seeds > 0) {
+                        MetaBadge(
+                            text = "▲ ${movie.seeds}",
+                            bgColor = StatusGreenSoft,
+                            textColor = StatusGreen
+                        )
                     }
                 }
 
@@ -633,16 +720,43 @@ fun CinemaMovieCard(
                     onClick = onPlay,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentYandex,
-                        contentColor = Color.Black
+                        containerColor = if (isPlayingNow) DarkSurfaceElevated else AccentYandex,
+                        contentColor = if (isPlayingNow) AccentYandex else Color.Black
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(
+                        imageVector = if (isPlayingNow) Icons.Default.Refresh else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("На Станцию", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isPlayingNow) "Открыть" else if (resumeLabel != null) "Продолжить" else "На Станцию",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MetaBadge(
+    text: String,
+    bgColor: Color = DarkSurfaceElevated,
+    textColor: Color = TextSecondary
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = bgColor
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+        )
     }
 }

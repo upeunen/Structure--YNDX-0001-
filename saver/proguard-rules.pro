@@ -1,0 +1,2 @@
+-keep class ru.yandex.station.saver.** { *; }
+-keepattributes *Annotation*

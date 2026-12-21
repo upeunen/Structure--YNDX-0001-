@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "YandexStationRemote"
 include(":app")
+include(":saver")

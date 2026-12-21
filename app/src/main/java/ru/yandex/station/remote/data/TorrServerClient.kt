@@ -116,6 +116,13 @@ class TorrServerClient(
             val responseCode = conn.responseCode
             val stream = if (responseCode in 200..299) conn.inputStream else conn.errorStream
             val responseText = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            conn.disconnect()
+
+            if (responseCode !in 200..299) {
+                return@withContext Result.failure(
+                    Exception("TorrServer вернул ошибку $responseCode: ${responseText.take(120)}")
+                )
+            }
 
             val hashFromJson = try {
                 val json = JSONObject(responseText)
@@ -128,15 +135,11 @@ class TorrServerClient(
             if (!finalHash.isNullOrBlank()) {
                 Result.success(finalHash)
             } else {
-                Result.failure(Exception("Сервер вернул код $responseCode: $responseText"))
+                Result.failure(Exception("Сервер вернул код $responseCode без хэша раздачи"))
             }
         } catch (e: Exception) {
-            val fallbackHash = extractHashFromMagnet(magnetUrl)
-            if (!fallbackHash.isNullOrBlank()) {
-                Result.success(fallbackHash)
-            } else {
-                Result.failure(e)
-            }
+            // Не маскируем реальную ошибку сети/сервера ложным успехом
+            Result.failure(e)
         }
     }
 
@@ -328,10 +331,76 @@ class TorrServerClient(
         val activePeers: Int,
         val totalPeers: Int,
         val preloadedBytes: Long,
-        val torrentSizeBytes: Long = 0L
+        val torrentSizeBytes: Long = 0L,
+        val filesCount: Int = 0
     )
 
-    suspend fun getActiveTorrentStats(): ActiveTorrentStats? = withContext(Dispatchers.IO) {
+    data class StoredTorrentInfo(
+        val hash: String,
+        val title: String,
+        val sizeBytes: Long,
+        val statString: String,
+        val activePeers: Int,
+        val totalPeers: Int,
+        val downloadSpeedBytes: Long,
+        val isActive: Boolean,
+        val filesCount: Int = 0
+    )
+
+    data class ServerSnapshot(
+        val isOnline: Boolean,
+        val activeStats: ActiveTorrentStats?,
+        val torrents: List<StoredTorrentInfo>
+    )
+
+    private fun isGenericTitle(raw: String): Boolean {
+        val clean = raw.trim().lowercase().removeSuffix(".torrent")
+        if (clean.length < 3) return true
+        val blocked = setOf(
+            "tracker", "rutracker", "rutor", "torrent", "upload", "movie", "film",
+            "video", "audio", "unknown", "download", "раздача", "фильм", "видео"
+        )
+        if (clean in blocked) return true
+        if (Regex("^[a-f0-9]{20,40}$").matches(clean)) return true
+        if (Regex("^rutracker[_\\s-]*\\d+$").matches(clean)) return true
+        return false
+    }
+
+    private fun pickBestFileFromStats(t: JSONObject, preferredFileIdx: Int = -1): Pair<String, Int> {
+        val fileStats = t.optJSONArray("file_stats") ?: return "" to 0
+        val count = fileStats.length()
+        if (count == 0) return "" to 0
+
+        if (preferredFileIdx >= 0) {
+            for (j in 0 until count) {
+                val f = fileStats.getJSONObject(j)
+                if (f.optInt("id", j) == preferredFileIdx) {
+                    val name = f.optString("name").ifBlank { f.optString("path").substringAfterLast('/') }
+                    if (name.isNotBlank() && !isGenericTitle(name)) {
+                        return name to count
+                    }
+                }
+            }
+        }
+
+        // Иначе берём самый крупный файл с осмысленным именем (чаще всего это и есть фильм/первая серия)
+        var bestName = ""
+        var bestLen = -1L
+        for (j in 0 until count) {
+            val f = fileStats.getJSONObject(j)
+            val path = f.optString("path")
+            val name = f.optString("name").ifBlank { path.substringAfterLast('/') }
+            val len = f.optLong("length", 0L)
+            if (name.isNotBlank() && !isGenericTitle(name) && len > bestLen) {
+                bestLen = len
+                bestName = name
+            }
+        }
+        return bestName to count
+    }
+
+    // Единый запрос к TorrServer: статус сервера + активная раздача + весь список в памяти
+    suspend fun getServerSnapshot(): ServerSnapshot = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
             val url = URL("$baseUrl/api/torrents")
@@ -340,52 +409,92 @@ class TorrServerClient(
                 connectTimeout = 2000
                 readTimeout = 2000
             }
-            if (conn.responseCode !in 200..299) return@withContext null
+            if (conn.responseCode !in 200..299) {
+                return@withContext ServerSnapshot(isOnline = false, activeStats = null, torrents = emptyList())
+            }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val torrents = JSONObject(body).optJSONArray("torrents") ?: return@withContext null
+            val torrents = JSONObject(body).optJSONArray("torrents")
+                ?: return@withContext ServerSnapshot(isOnline = true, activeStats = null, torrents = emptyList())
 
+            val storedList = mutableListOf<StoredTorrentInfo>()
             var workingObj: JSONObject? = null
             for (i in 0 until torrents.length()) {
                 val t = torrents.getJSONObject(i)
                 val statStr = t.optString("stat_string")
-                if (statStr.equals("Torrent working", ignoreCase = true) || t.optInt("active_peers", 0) > 0) {
+                val activePeers = t.optInt("active_peers", 0)
+                val isWorking = statStr.equals("Torrent working", ignoreCase = true) || activePeers > 0
+                if (workingObj == null && isWorking) {
                     workingObj = t
-                    break
+                }
+                val h = t.optString("hash").ifBlank { t.optString("Hash") }.lowercase()
+                val rawTitle = t.optString("name").ifBlank { t.optString("title") }
+                val viewedArr = t.optJSONArray("viewed_files")
+                val activeFileIdx = if (viewedArr != null && viewedArr.length() > 0) viewedArr.optInt(0, -1) else -1
+                val (bestFile, filesCount) = pickBestFileFromStats(t, activeFileIdx)
+                val title = when {
+                    rawTitle.isNotBlank() && !isGenericTitle(rawTitle) -> rawTitle
+                    bestFile.isNotBlank() -> bestFile
+                    rawTitle.isNotBlank() -> rawTitle
+                    else -> h.take(10)
+                }
+                if (h.isNotBlank()) {
+                    storedList.add(
+                        StoredTorrentInfo(
+                            hash = h,
+                            title = title,
+                            sizeBytes = t.optLong("torrent_size", 0L),
+                            statString = statStr,
+                            activePeers = activePeers,
+                            totalPeers = t.optInt("total_peers", 0),
+                            downloadSpeedBytes = t.optLong("download_speed", 0L),
+                            isActive = isWorking,
+                            filesCount = filesCount
+                        )
+                    )
                 }
             }
-            val obj = workingObj ?: return@withContext null
-            val hash = obj.optString("hash").ifBlank { obj.optString("Hash") }.lowercase()
-            val title = obj.optString("name").ifBlank { obj.optString("title") }
-            val torrentSizeBytes = obj.optLong("torrent_size", 0L)
-            val viewedArr = obj.optJSONArray("viewed_files")
-            val activeFileIdx = if (viewedArr != null && viewedArr.length() > 0) viewedArr.optInt(0, -1) else -1
-            var fileName = title
-            val fileStats = obj.optJSONArray("file_stats")
-            if (fileStats != null && activeFileIdx >= 0) {
-                for (j in 0 until fileStats.length()) {
-                    val f = fileStats.getJSONObject(j)
-                    if (f.optInt("id", j) == activeFileIdx) {
-                        fileName = f.optString("name").ifBlank { f.optString("path").substringAfterLast('/') }
-                        break
-                    }
+
+            val activeStats = workingObj?.let { obj ->
+                val hash = obj.optString("hash").ifBlank { obj.optString("Hash") }.lowercase()
+                val rawTitle = obj.optString("name").ifBlank { obj.optString("title") }
+                val torrentSizeBytes = obj.optLong("torrent_size", 0L)
+                val viewedArr = obj.optJSONArray("viewed_files")
+                val activeFileIdx = if (viewedArr != null && viewedArr.length() > 0) viewedArr.optInt(0, -1) else -1
+                val (bestFile, filesCount) = pickBestFileFromStats(obj, activeFileIdx)
+                val finalTitle = when {
+                    rawTitle.isNotBlank() && !isGenericTitle(rawTitle) -> rawTitle
+                    bestFile.isNotBlank() -> bestFile
+                    else -> rawTitle
                 }
+                val finalFileName = bestFile.ifBlank { finalTitle }
+                ActiveTorrentStats(
+                    hash = hash,
+                    title = finalTitle,
+                    fileName = finalFileName,
+                    statString = obj.optString("stat_string"),
+                    downloadSpeedBytes = obj.optLong("download_speed", 0L),
+                    activePeers = obj.optInt("active_peers", 0),
+                    totalPeers = obj.optInt("total_peers", 0),
+                    preloadedBytes = obj.optLong("preloaded_bytes", 0L),
+                    torrentSizeBytes = torrentSizeBytes,
+                    filesCount = filesCount
+                )
             }
-            ActiveTorrentStats(
-                hash = hash,
-                title = title,
-                fileName = fileName,
-                statString = obj.optString("stat_string"),
-                downloadSpeedBytes = obj.optLong("download_speed", 0L),
-                activePeers = obj.optInt("active_peers", 0),
-                totalPeers = obj.optInt("total_peers", 0),
-                preloadedBytes = obj.optLong("preloaded_bytes", 0L),
-                torrentSizeBytes = torrentSizeBytes
+
+            ServerSnapshot(
+                isOnline = true,
+                activeStats = activeStats,
+                torrents = storedList.sortedByDescending { it.isActive }
             )
         } catch (_: Exception) {
-            null
+            ServerSnapshot(isOnline = false, activeStats = null, torrents = emptyList())
         } finally {
             try { conn?.disconnect() } catch (_: Exception) {}
         }
+    }
+
+    suspend fun getActiveTorrentStats(): ActiveTorrentStats? {
+        return getServerSnapshot().activeStats
     }
 
     // Удаление раздачи из TorrServer и полное освобождение дискового кэша

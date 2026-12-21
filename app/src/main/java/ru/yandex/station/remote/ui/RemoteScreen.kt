@@ -197,7 +197,11 @@ fun RemoteScreen(
 
             // Плеер воспроизведения ТВ (Play, Pause, Плавная перемотка, Громкость, Меню, Дорожка, Субтитры)
             MediaPlaybackCard(
-                mediaTitle = uiState.activeMoviePlaying?.title ?: uiState.torrServerLiveStats?.title,
+                mediaTitle = uiState.activeMoviePlaying?.title,
+                statusBanner = uiState.playbackStageBanner ?: uiState.cinemaStatusMessage,
+                lowMemoryWarningMb = uiState.lowMemoryWarningMb,
+                onCleanMemory = { viewModel.cleanStationMemory() },
+                onRestartPlayer = { viewModel.restartVlcAndTorrServer() },
                 hasSeries = uiState.hasSeries,
                 currentEpisodeTitle = uiState.currentEpisodeTitle,
                 hasNextEpisode = uiState.hasNextEpisode,
@@ -209,6 +213,7 @@ fun RemoteScreen(
                 onSeekRelative = { viewModel.seekRelativeSeconds(it) },
                 onSeekExact = { viewModel.seekToExactTime(it) },
                 onPlayPause = { viewModel.mediaPlayPause() },
+                onSyncTime = { viewModel.syncPlaybackTimeNow() },
                 onRewind = { viewModel.mediaRewind() },
                 onFastForward = { viewModel.mediaFastForward() },
                 onPrevious = { viewModel.mediaPrevious() },
@@ -235,6 +240,10 @@ fun RemoteScreen(
 @Composable
 fun MediaPlaybackCard(
     mediaTitle: String? = null,
+    statusBanner: String? = null,
+    lowMemoryWarningMb: Int? = null,
+    onCleanMemory: (() -> Unit)? = null,
+    onRestartPlayer: (() -> Unit)? = null,
     hasSeries: Boolean = false,
     currentEpisodeTitle: String? = null,
     hasNextEpisode: Boolean = false,
@@ -245,6 +254,7 @@ fun MediaPlaybackCard(
     isPlaying: Boolean,
     onSeekRelative: (Long) -> Unit,
     onSeekExact: (String) -> Unit,
+    onSyncTime: () -> Unit = {},
     onPlayPause: () -> Unit,
     onRewind: () -> Unit,
     onFastForward: () -> Unit,
@@ -263,9 +273,28 @@ fun MediaPlaybackCard(
     onStop: (() -> Unit)? = null,
     onAliceHome: (() -> Unit)? = null
 ) {
-    val mins = playbackSec / 60
-    val secs = playbackSec % 60
-    val timeLabel = String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+    // Плавный локальный отсчёт времени, пока открыт пульт и видео играет;
+    // при любом обновлении со Станции сразу выравнивается с реальной секундой
+    var displaySec by remember { mutableLongStateOf(playbackSec) }
+    LaunchedEffect(playbackSec) {
+        displaySec = playbackSec
+    }
+    LaunchedEffect(isPlaying, playbackSec) {
+        if (isPlaying && playbackSec > 0L) {
+            while (true) {
+                kotlinx.coroutines.delay(1000L)
+                displaySec += 1L
+            }
+        }
+    }
+    val hours = displaySec / 3600L
+    val mins = (displaySec % 3600L) / 60L
+    val secs = displaySec % 60L
+    val timeLabel = if (hours > 0L) {
+        String.format(java.util.Locale.US, "%02d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+    }
     var exactTimeText by remember { mutableStateOf("") }
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -278,51 +307,121 @@ fun MediaPlaybackCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Информационная плашка проигрываемого медиа
-            if (mediaTitle != null) {
+            // Информационная плашка проигрываемого медиа (название показывается только сверху)
+            if (mediaTitle != null || !statusBanner.isNullOrBlank() || lowMemoryWarningMb != null) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = DarkSurfaceElevated,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Movie,
-                                contentDescription = null,
-                                tint = AccentYandex,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = mediaTitle,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (onStop != null) {
-                                FilledTonalButton(
-                                    onClick = onStop,
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = AccentRed.copy(alpha = 0.2f),
-                                        contentColor = AccentRed
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(26.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Stop,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("Стоп", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        if (mediaTitle != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Movie,
+                                    contentDescription = null,
+                                    tint = AccentYandex,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = mediaTitle,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (onStop != null) {
+                                    FilledTonalButton(
+                                        onClick = onStop,
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = AccentRed.copy(alpha = 0.2f),
+                                            contentColor = AccentRed
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Stop,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("Стоп", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
+                            }
+                        }
+
+                        if (lowMemoryWarningMb != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = AccentRed.copy(alpha = 0.16f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = "⚠ Мало памяти на станции ($lowMemoryWarningMb МБ) — возможны зависания",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFF8A80)
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (onCleanMemory != null) {
+                                            FilledTonalButton(
+                                                onClick = onCleanMemory,
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = Color.White.copy(alpha = 0.12f),
+                                                    contentColor = TextPrimary
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.weight(1f).height(28.dp)
+                                            ) {
+                                                Text("Очистить", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        if (onRestartPlayer != null) {
+                                            FilledTonalButton(
+                                                onClick = onRestartPlayer,
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = AccentRed.copy(alpha = 0.35f),
+                                                    contentColor = TextPrimary
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.weight(1f).height(28.dp)
+                                            ) {
+                                                Text("Перезапустить плеер", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!statusBanner.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(if (mediaTitle != null) 6.dp else 0.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = AccentYandex.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = statusBanner,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AccentYandex,
+                                    maxLines = 2,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
                             }
                         }
 
@@ -350,14 +449,24 @@ fun MediaPlaybackCard(
                                     Text("Пред. серия", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
 
-                                Text(
-                                    text = currentEpisodeTitle ?: "Сериал",
-                                    fontSize = 11.sp,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
+                                // Не дублируем название фильма снизу — оставляем только короткую метку, если она отличается
+                                val lowerTitle = mediaTitle?.lowercase().orEmpty()
+                                val lowerEp = currentEpisodeTitle?.lowercase().orEmpty()
+                                val showBottomLabel = !currentEpisodeTitle.isNullOrBlank() &&
+                                    lowerEp != lowerTitle &&
+                                    !lowerTitle.contains(lowerEp)
+                                if (showBottomLabel) {
+                                    Text(
+                                        text = currentEpisodeTitle ?: "",
+                                        fontSize = 11.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
 
                                 FilledTonalButton(
                                     onClick = onNextEpisode,
@@ -393,12 +502,30 @@ fun MediaPlaybackCard(
                     color = TextSecondary,
                     letterSpacing = 1.sp
                 )
-                Text(
-                    text = timeLabel,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = AccentYandex
-                )
+                Surface(
+                    onClick = onSyncTime,
+                    shape = RoundedCornerShape(8.dp),
+                    color = AccentYandexSoft
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Синхронизировать время",
+                            tint = AccentYandex,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = timeLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentYandex
+                        )
+                    }
+                }
             }
 
             // Плавные кнопки перемотки без перегрузки Станции

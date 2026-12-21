@@ -15,9 +15,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.ui.text.style.TextOverflow
+import ru.yandex.station.remote.data.TorrServerClient
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,6 +46,11 @@ fun SettingsDialog(
     onSelectVoiceBeepStyle: ((Int) -> Unit)? = null,
     onTestVoiceBeep: (() -> Unit)? = null,
     debugLogs: List<String> = emptyList(),
+    lastPingMs: Long = 0L,
+    isTorrServerOnline: Boolean = false,
+    storedTorrents: List<TorrServerClient.StoredTorrentInfo> = emptyList(),
+    onRestartTorrServer: (() -> Unit)? = null,
+    onDeleteStoredTorrent: ((String) -> Unit)? = null,
     onTestConnection: () -> Unit,
     onCleanMemory: (() -> Unit)? = null,
     onClearLogs: (() -> Unit)? = null,
@@ -174,6 +182,128 @@ fun SettingsDialog(
                     }
                 }
 
+                // Наглядная панель состояния Станции и раздач в памяти
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated.copy(alpha = 0.65f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Состояние Станции",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary
+                            )
+                            if (lastPingMs > 0L) {
+                                Text(
+                                    text = "пинг ${lastPingMs} мс",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusGreen
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (isTorrServerOnline) "● TorrServer работает" else "● TorrServer не отвечает",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isTorrServerOnline) StatusGreen else StatusRed
+                                )
+                                Text(
+                                    text = "Раздач в памяти: ${storedTorrents.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            if (onRestartTorrServer != null) {
+                                TextButton(onClick = onRestartTorrServer) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Перезапуск", fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        if (storedTorrents.isNotEmpty()) {
+                            HorizontalDivider(color = DarkBorder, thickness = 0.5.dp)
+                            storedTorrents.forEach { t ->
+                                val sizeLabel = if (t.sizeBytes > 0L) {
+                                    val gb = t.sizeBytes / (1024.0 * 1024.0 * 1024.0)
+                                    if (gb >= 1.0) String.format(java.util.Locale.US, "%.2f ГБ", gb)
+                                    else String.format(java.util.Locale.US, "%.0f МБ", t.sizeBytes / (1024.0 * 1024.0))
+                                } else ""
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = t.title,
+                                            fontSize = 12.sp,
+                                            color = if (t.isActive) AccentYandex else TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val meta = buildString {
+                                            if (t.isActive) append("Активна · ")
+                                            if (sizeLabel.isNotBlank()) append(sizeLabel)
+                                            if (t.filesCount > 1) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append("${t.filesCount} файлов")
+                                            }
+                                            if (t.totalPeers > 0) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append("пиры ${t.activePeers}/${t.totalPeers}")
+                                            }
+                                        }
+                                        if (meta.isNotBlank()) {
+                                            Text(
+                                                text = meta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary
+                                            )
+                                        }
+                                    }
+                                    if (onDeleteStoredTorrent != null) {
+                                        IconButton(
+                                            onClick = { onDeleteStoredTorrent(t.hash) },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = "Удалить раздачу",
+                                                tint = AccentRed,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Настройка оповещения при передаче голоса на сервер
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -277,7 +407,7 @@ fun SettingsDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.VolumeUp,
+                                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
